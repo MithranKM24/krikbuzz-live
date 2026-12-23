@@ -1,7 +1,5 @@
 import { config } from '../../config.ts';
 
-export const MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
-
 export class GroqError extends Error {
   /** Seconds to wait, when Groq says a limit was reached. */
   retryAfter: number | undefined;
@@ -20,12 +18,14 @@ export async function askGroq(model: string, system: string, user: string): Prom
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       response_format: { type: 'json_object' },
       reasoning_effort: 'low',
-      max_completion_tokens: 3000,
+      max_completion_tokens: 5000,
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   });
   if (res.status === 429) throw new GroqError('limit reached, waiting', Number(res.headers.get('retry-after')) || 60);
   if (!res.ok) throw new GroqError(`Groq answered ${res.status}`);
-  const body = (await res.json()) as { choices: { message: { content: string } }[]; usage: { total_tokens: number } };
-  return { json: JSON.parse(body.choices[0]!.message.content), tokens: body.usage.total_tokens };
+  const body = (await res.json()) as { choices: { message: { content: string } }[]; usage: { total_tokens: number; prompt_tokens_details?: { cached_tokens?: number } } };
+  // Groq does not count cached prompt tokens towards the limits.
+  const tokens = body.usage.total_tokens - (body.usage.prompt_tokens_details?.cached_tokens ?? 0);
+  return { json: JSON.parse(body.choices[0]!.message.content), tokens };
 }

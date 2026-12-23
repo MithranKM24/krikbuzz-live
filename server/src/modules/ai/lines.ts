@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { batterName, bowlerName, describe, RESULTS, TEAMS, type Ball, type Result } from '../../../../shared/cricket.ts';
 import { config } from '../../config.ts';
 import { db } from '../../db.ts';
-import { askGroq, GroqError, MODELS } from './groq.ts';
+import { askGroq, GroqError } from './groq.ts';
 
 // Commentary is written ahead of play, one set of ball facts at a time, so the feed never waits for AI.
 // A line knows only the innings, batter, bowler and result, which is why it stays true each time it is reused.
@@ -53,9 +53,37 @@ const SAYS: Record<Result, RegExp> = {
   bowled: /\bbowled\b/, caught: /\b(caught|catch)\b/, lbw: /\b(lbw|leg before)\b/, runout: /\brun out\b/, stumped: /\bstumped\b/,
 };
 const OUT = /\b(out|wicket|dismissed|dismissal|departs|gone)\b/;
-// Things the facts do not contain, so a line that says them has made them up.
+// Common things the facts do not contain, so a line that says them has made them up.
 const INVENTED =
-  /\d|\b(cover|covers|point|slips?|gully|square|deep|midwicket|mid-?(on|off|wicket)|long-?(on|off)|fine leg|third man|keeper|yorker|bouncer|full toss|spin|spinner|pace|seam|swing|crowd|fifty|hundred|century|over|overs|innings|score|scoreboard|target|chase|first|last|final|again|another|hat-?trick|partnership)\b/;
+  /\d|\b(cover|covers|point|slips?|gully|square|deep|midwicket|mid-?(on|off|wicket)|long-?(on|off)|fine leg|third man|keeper|yorker|bouncer|full toss|spin|spinner|pace|seam|swing|crowd|fifty|hundred|century|over|overs|innings|score|scoreboard|target|chase|first|last|final|again|another|hat-?trick|partnership|today|umpires?|batsman|driv(e|es|en|ing)|drove|flick\w*|edg(e|es|ed|ing)|pull(s|ed)?|cuts?|sweep\w*|swept|glanc\w*|hook(s|ed)?|loft\w*|throw\w*|stands|ropes?|fence|wicketkeeper|fans|leg side|down the ground|length|momentum|tally|free hit)\b/;
+/** Shown to the AI as correct, and never accepted back: a copied example would be our line, not the AI's. */
+const EXAMPLES: Record<Result, string> = {
+  '0': 'Jones keeps Smith honest and there is no run from it.',
+  '1': 'Smith is happy to take a single against Jones and rotate the strike.',
+  '2': 'Good running from Smith, who picks up two against Jones.',
+  '3': 'Smith keeps running hard and gets three from that ball by Jones.',
+  '4': 'Smith gets hold of that one from Jones and it races away for four!',
+  '6': 'That is enormous from Smith, a mighty six against Jones!',
+  wide: 'Jones loses his radar and Smith is happy to let a wide go by.',
+  noball: 'Jones has overstepped, so Smith is given a no-ball.',
+  bye: 'Smith misses, Jones can only watch, and they scamper through for a bye.',
+  legbye: 'It comes off the body and Smith gets a leg bye against Jones.',
+  bowled: 'Jones goes straight through Smith, who is bowled!',
+  caught: 'Jones has his man, as Smith is caught and has to walk back.',
+  lbw: 'Smith is trapped in front by Jones and given out lbw!',
+  runout: 'Disaster for Smith, run out off the bowling of Jones!',
+  stumped: 'Smith is lured out of his ground by Jones and stumped!',
+};
+/** True if the line shares five words in a row with the example, whoever the players are. */
+function isCopy(line: string, result: Result, names: string[]) {
+  const phrases = (text: string, players: string[]) => {
+    const w = (text.toLowerCase().match(/[a-z]+/g) ?? []).map((x) => (players.includes(x) ? '*' : x));
+    return w.slice(4).map((_, k) => w.slice(k, k + 5).join(' '));
+  };
+  const example = phrases(EXAMPLES[result], ['smith', 'jones']);
+  return phrases(line, names).some((p) => example.includes(p));
+}
+
 const surname = (name: string) => name.split(' ')[1]!.toLowerCase();
 const surnames = TEAMS.flatMap((t) => t.players.map(surname));
 
@@ -69,28 +97,34 @@ export function problemWith(line: string, f: Facts): string | null {
   if (!named.every(has) || surnames.some((n) => !named.includes(n) && has(n))) return 'names';
   if (!SAYS[f.result].test(text)) return 'result missing';
   if (RESULTS.some((r) => r !== f.result && SAYS[r].test(text))) return 'another result';
+  if (/\boverstep/.test(text) && f.result !== 'noball') return 'another result';
   if (OUT.test(text) && !/^(bowled|caught|lbw|runout|stumped)$/.test(f.result)) return 'false wicket';
+  if (isCopy(text, f.result, named)) return 'copied example';
   return null;
 }
 
-const RULES = `You write one-line cricket commentary. You are given a batter, a bowler and the result of a ball. Use only those facts.
-Every line must: name both players by surname, state the result using the given words, be one sentence of 6 to 16 words.
-Never mention: where the ball went or pitched, fielders, type of delivery, the score, the over, the match situation, the crowd, earlier or later balls, or any digits.
-Vary the wording. Use the word "out" only for wickets.
-Reply with JSON only: {"lines":[{"result":"<key>","line":"<text>"}]}`;
-const WORDS: Partial<Record<Result, string>> = { '0': '"no run", "dot ball" or "scoreless"', '1': '"single" or "one run"', '2': '"two" or "couple"', '4': '"four" or "boundary"', '6': '"six" or "maximum"' };
+const RULES = `You write lively one-line cricket commentary from three facts: the batter, the bowler and the result of one ball.
+Every line must:
+- contain BOTH surnames, the batter's and the bowler's
+- contain the exact words given for its result
+- be one natural, grammatical sentence of 8 to 16 words that a TV commentator would say
+Say only what happened between batter and bowler. Never mention where the ball went or pitched, fielders, who took a catch or made a throw, umpires, the kind of shot or delivery, score, over, match situation, crowd, earlier or later balls, digits, or any other result. Use "out" only for wickets.
+Correct examples for batter Smith and bowler Jones. Be as accurate as these, but NEVER reuse their phrases. Copies are thrown away:
+${RESULTS.map((r) => `${r}: ${EXAMPLES[r]}`).join('\n')}
+Reply with JSON only, using the result keys exactly as given: {"lines":[{"result":"<key>","line":"<text>"}]}`;
+const WORDS: Partial<Record<Result, string>> = { '0': '"no run", "dot ball" or "scoreless"', '1': '"single" or "one run"', '2': '"two" or "couple"', '4': '"four" or "boundary"', '6': '"six" or "maximum"', bye: '"bye"', legbye: '"leg bye"' };
 
 type Pair = (typeof pairs)[number];
-/** How many lines are still missing for each result. The first pass covers every ball once. */
-const missing = (p: Pair, firstPass: boolean) =>
-  RESULTS.map((result) => [result, (firstPass ? 1 : VERSIONS[result]) - (byFacts.get(key({ ...p, result }))?.length ?? 0)] as const).filter(([, n]) => n > 0);
+const have = (p: Pair, result: Result) => byFacts.get(key({ ...p, result }))?.length ?? 0;
+const uncovered = (p: Pair) => RESULTS.filter((r) => !have(p, r)).length;
+const missing = (p: Pair) => RESULTS.filter((r) => have(p, r) < VERSIONS[r]);
 
 export const progress = { requests: 0, tokens: 0, accepted: 0, rejected: 0 };
 
-export async function writePair(p: Pair, model: string, firstPass: boolean) {
-  const wanted = new Map(missing(p, firstPass));
-  if (!wanted.size) return;
-  const list = [...wanted].map(([r, n]) => `${r}: ${n} line${n > 1 ? 's' : ''}, say ${WORDS[r] ?? `"${describe(r).replace('out, ', '')}"`}`);
+export async function writePair(p: Pair, model: string) {
+  // One spare each, because some lines are rejected.
+  const wanted = new Map(missing(p).map((r) => [r, VERSIONS[r] - have(p, r) + 1]));
+  const list = [...wanted].map(([r, n]) => `${r}: ${n} different lines, say ${WORDS[r] ?? `"${describe(r).replace('out, ', '')}"`}`);
   const { json, tokens } = await askGroq(model, RULES, `Batter: ${batterName(p.innings, p.striker)}\nBowler: ${bowlerName(p.innings, p.bowler)}\nResults:\n${list.join('\n')}`);
   progress.requests++;
   progress.tokens += tokens;
@@ -100,15 +134,15 @@ export async function writePair(p: Pair, model: string, firstPass: boolean) {
     const line = String(item?.line).trim();
     const facts = { ...p, result };
     const left = wanted.get(result) ?? 0;
-    const have = byFacts.get(key(facts)) ?? [];
-    if (left < 1 || problemWith(line, facts) || have.some((l) => l.line === line)) {
+    const known = byFacts.get(key(facts)) ?? [];
+    if (left < 1 || problemWith(line, facts) || known.some((l) => l.line === line)) {
       progress.rejected++;
       continue;
     }
     const { rows } = await db.query(
       `INSERT INTO commentary_lines (innings, batter, bowler, result, version, line, model) VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT DO NOTHING RETURNING id`,
-      [p.innings, p.striker, p.bowler, result, have.length + 1, line, model],
+      [p.innings, p.striker, p.bowler, result, known.length + 1, line, model],
     );
     if (!rows[0]) {
       await loadLines(); // another server wrote this one
@@ -120,28 +154,23 @@ export async function writePair(p: Pair, model: string, firstPass: boolean) {
   }
 }
 
-/** Runs until every line exists. One worker per model, because Groq's free limits are per model. */
+// The smaller free model was tried on 23 Dec and wrote clumsier, less accurate lines.
+const WRITER = 'openai/gpt-oss-120b';
+
+/** Runs until every line exists, waiting whenever Groq's free limit is reached. */
 export async function writeLines() {
   if (!config.GROQ_API_KEY) return console.log('No GROQ_API_KEY: commentary will be templates, not AI');
-  for (const firstPass of [true, false]) {
-    for (;;) {
-      const queue = pairs.filter((p) => missing(p, firstPass).length);
-      if (!queue.length) break;
-      await Promise.all(
-        MODELS.map(async (model) => {
-          for (let p = queue.shift(); p; p = queue.shift()) {
-            try {
-              await writePair(p, model, firstPass);
-            } catch (e) {
-              if (e instanceof GroqError && e.retryAfter) queue.push(p);
-              console.error(`commentary (${model}):`, (e as Error).message);
-              await sleep(((e as GroqError).retryAfter ?? 30) * 1000, undefined, { ref: false });
-            }
-          }
-        }),
-      );
+  for (;;) {
+    // Balls with no line at all come first, because the match cannot start without them.
+    const p = pairs.filter((x) => missing(x).length).sort((a, b) => uncovered(b) - uncovered(a))[0];
+    if (!p) return console.log('commentary: every line is written');
+    try {
+      await writePair(p, WRITER);
       console.log(`commentary: ${byFacts.size}/${FACT_SETS} ball types covered, ${byId.size} lines`, progress);
-      await sleep(1000, undefined, { ref: false });
+    } catch (e) {
+      const wait = (e as GroqError).retryAfter ?? 30;
+      console.error(`commentary: ${(e as Error).message}, next try in ${Math.ceil(wait)} s`);
+      await sleep(wait * 1000, undefined, { ref: false });
     }
   }
 }
