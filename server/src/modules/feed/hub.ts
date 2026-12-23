@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { batterName, bowlerName, templateLine, type LiveBall } from '../../../../shared/cricket.ts';
+import { batterName, bowlerName, templateLine, type LiveBall, type LiveMessage } from '../../../../shared/cricket.ts';
 import { db, feedDb } from '../../db.ts';
 import { leaderboard } from '../predictions/leaderboard.ts';
 
@@ -67,7 +67,7 @@ type Viewer = { ws: WebSocket; next: number; busy: boolean; alive: boolean };
 const viewers = new Set<Viewer>();
 
 /** For everything that is not a ball. These have no `seq`: that belongs to balls alone. */
-function broadcast(message: object) {
+function broadcast(message: Exclude<LiveMessage, LiveBall>) {
   const text = JSON.stringify(message);
   for (const { ws } of viewers) {
     // Someone this far behind would only fall further back. They reconnect and catch up.

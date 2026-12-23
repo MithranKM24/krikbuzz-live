@@ -38,6 +38,14 @@ export function scoreboard(balls: LiveBall[]) {
   };
 }
 
+/** The over fans can predict now. The server decides, and this gives the same answer from the balls on the page. */
+export function openFor(balls: LiveBall[]): { match: number; innings: 1 | 2; over: number } {
+  const { match, innings, over, wickets, score } = balls.at(-1)!;
+  const chased = innings === 2 && score > (balls.findLast((b) => b.innings === 1)?.score ?? Infinity);
+  if (over < OVERS && wickets < 10 && !chased) return { match, innings, over: over + 1 };
+  return innings === 1 ? { match, innings: 2, over: 1 } : { match: match + 1, innings: 1, over: 1 };
+}
+
 /** Newest over first, and newest ball first inside it. */
 export function byOver(balls: LiveBall[]) {
   const groups: { key: string; innings: number; over: number; runs: number; balls: LiveBall[] }[] = [];

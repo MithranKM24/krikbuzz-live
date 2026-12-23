@@ -59,7 +59,7 @@ on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used t
 |---|---|
 | Login, signup and roles | Done |
 | Match simulator, scoring, crash safety | Done |
-| Predictions: next over only, one per fan, scoring | Server done, leaderboard to come |
+| Predictions: next over only, one per fan, scoring, live leaderboard | Done |
 | AI commentary | **Incomplete.** Writer, checks and packaging work, lines still being written |
 | WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |

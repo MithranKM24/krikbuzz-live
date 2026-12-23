@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import type { LiveBall } from '../shared/cricket.ts';
-import { addBalls, badge, byOver, overs, scoreboard } from '../web/src/view.ts';
+import { bowl, newMatch, openOver, pickResult, type LiveBall } from '../shared/cricket.ts';
+import { addBalls, badge, byOver, openFor, overs, scoreboard } from '../web/src/view.ts';
 
 const ball = (b: Partial<LiveBall>): LiveBall => ({
   type: 'ball', seq: 1, match: 1, innings: 1, over: 1, ball: 1, batter: 'Arjun Vale', bowler: 'Eli Sharda',
@@ -31,4 +32,21 @@ test('a new match replaces the old one, and overs are grouped newest first', () 
   assert.deepEqual(shown.map((b) => b.seq), [3, 4]);
   assert.deepEqual(byOver(shown).map((o) => [o.over, o.runs]), [[2, 1], [1, 1]]);
   assert.equal(badge(shown[1]!), 'wd');
+});
+
+test('the page offers exactly the over the server has open, after every ball of 300 matches', () => {
+  let state = newMatch(1);
+  let shown: LiveBall[] = [];
+  let ends = 0;
+  let n = 0;
+  const roll = () => createHash('sha256').update(`view ${n++}`).digest().readUInt32BE(0) / 2 ** 32; // the same matches every time
+  while (state.loop <= 300) {
+    const { ball: b, next } = bowl(state, pickResult(roll()));
+    shown = addBalls(shown, [ball({ match: b.loop, innings: b.innings, over: b.over, ball: b.ball, score: b.score, wickets: b.wickets })]);
+    const { loop, innings, over } = openOver(next);
+    assert.deepEqual(openFor(shown), { match: loop, innings, over });
+    if (loop > b.loop && b.ball !== 6) ends++;
+    state = next;
+  }
+  assert.ok(ends > 20); // matches that finished in the middle of an over were among them
 });

@@ -1,13 +1,16 @@
 import { describe, isWicket, type LiveBall } from '../../shared/cricket.ts';
 import { Account, LoginDialog } from './Account.tsx';
-import type { Status } from './feed.ts';
+import type { Feed, Status } from './feed.ts';
+import { Leaderboard } from './Leaderboard.tsx';
+import { Predict } from './Predict.tsx';
+import { Tabs } from './Tabs.tsx';
 import { useFeed } from './useFeed.ts';
 import { badge, byOver, kind, overs, scoreboard, teamName } from './view.ts';
 
 const STATUS: Record<Status, string> = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting' };
 
 export function App() {
-  const { balls, status } = useFeed();
+  const { balls, status, board } = useFeed();
   return (
     <>
       <header className="top">
@@ -20,7 +23,7 @@ export function App() {
         {status === 'reconnecting' && (
           <p className="notice">{balls.length ? 'Connection lost. Reconnecting, and any missed balls will be filled in.' : 'The match cannot be reached right now. Trying again.'}</p>
         )}
-        {balls.length ? <Match balls={balls} /> : status !== 'reconnecting' && <Waiting status={status} />}
+        {balls.length ? <Match balls={balls} board={board} /> : status !== 'reconnecting' && <Waiting status={status} />}
       </main>
     </>
   );
@@ -34,7 +37,7 @@ const Waiting = ({ status }: { status: Status }) => (
   </section>
 );
 
-function Match({ balls }: { balls: LiveBall[] }) {
+function Match({ balls, board }: Pick<Feed, 'balls' | 'board'>) {
   const s = scoreboard(balls);
   return (
     <>
@@ -61,26 +64,30 @@ function Match({ balls }: { balls: LiveBall[] }) {
       </section>
       <Announcer ball={s.latest} />
 
-      <section aria-labelledby="feed-title" className="feed">
-        <h2 id="feed-title">Ball by ball</h2>
-        {byOver(balls).map((o) => (
-          <section key={o.key} aria-label={`${teamName(o.innings)}, over ${o.over}`}>
-            <h3><span>Over {o.over}</span> <span>{teamName(o.innings)}</span> <span>{o.runs} {o.runs === 1 ? 'run' : 'runs'}</span></h3>
-            <ol>
-              {o.balls.map((b) => (
-                <li key={b.seq}>
-                  <span className="count">{b.over - 1}.{b.ball}</span>
-                  <Badge ball={b} />
-                  <p>{b.text} <Source ball={b} /></p>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ))}
-      </section>
+      <Predict balls={balls} />
+      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Leaderboard', <Leaderboard board={board} />]]} />
     </>
   );
 }
+
+const Balls = ({ balls }: { balls: LiveBall[] }) => (
+  <div className="feed">
+    {byOver(balls).map((o) => (
+      <section key={o.key} aria-label={`${teamName(o.innings)}, over ${o.over}`}>
+        <h2><span>Over {o.over}</span> <span>{teamName(o.innings)}</span> <span>{o.runs} {o.runs === 1 ? 'run' : 'runs'}</span></h2>
+        <ol>
+          {o.balls.map((b) => (
+            <li key={b.seq}>
+              <span className="count">{b.over - 1}.{b.ball}</span>
+              <Badge ball={b} />
+              <p>{b.text} <Source ball={b} /></p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    ))}
+  </div>
+);
 
 const Badge = ({ ball }: { ball: LiveBall }) => (
   <span className={`badge ${kind(ball)}`}><span aria-hidden="true">{badge(ball)}</span><span className="sr">{describe(ball.result)}</span></span>
