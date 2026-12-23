@@ -22,9 +22,9 @@ export async function emptyDatabase() {
   await c.end();
 }
 
-/** Starts a real server on a free port. */
+/** Starts a real server, on a free port unless PORT is given. */
 export async function startServer(extra: Record<string, string> = {}) {
-  const child = spawn(process.execPath, ['server/src/index.ts'], { env: { ...process.env, ...extra, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['server/src/index.ts'], { env: { ...process.env, PORT: '0', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   let errors = '';
   child.stderr.on('data', (d) => { errors += d; });
   const exited = once(child, 'exit');

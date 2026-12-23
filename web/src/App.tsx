@@ -1,8 +1,9 @@
 import { describe, isWicket, type LiveBall } from '../../shared/cricket.ts';
-import { useFeed, type Status } from './useFeed.ts';
+import type { Status } from './feed.ts';
+import { useFeed } from './useFeed.ts';
 import { badge, byOver, kind, overs, scoreboard, teamName } from './view.ts';
 
-const STATUS: Record<Status, string> = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting' };
+const STATUS: Record<Status, string> = { connecting: 'Connecting', upcoming: 'Not started', paused: 'Paused', live: 'Live', reconnecting: 'Reconnecting' };
 
 export function App() {
   const { balls, status } = useFeed();
@@ -16,17 +17,18 @@ export function App() {
         {status === 'reconnecting' && (
           <p className="notice">{balls.length ? 'Connection lost. Reconnecting, and any missed balls will be filled in.' : 'The match cannot be reached right now. Trying again.'}</p>
         )}
-        {balls.length ? <Match balls={balls} /> : status !== 'reconnecting' && <Waiting />}
+        {status === 'paused' && <p className="notice">Play is paused while AI commentary is being prepared. It will carry on by itself.</p>}
+        {balls.length ? <Match balls={balls} /> : status !== 'reconnecting' && <Waiting status={status} />}
       </main>
     </>
   );
 }
 
-const Waiting = () => (
-  <section className="board" aria-busy="true">
+const Waiting = ({ status }: { status: Status }) => (
+  <section className="board" aria-busy={status === 'connecting'}>
     <p className="team">Coastal Kings v Highland Hawks</p>
     <p className="score dim">–/–</p>
-    <p>Waiting for the next ball</p>
+    <p>{status === 'upcoming' ? 'The match has not started yet. It begins by itself once the AI commentary is ready.' : status === 'connecting' ? 'Loading the match' : 'Waiting for the next ball'}</p>
   </section>
 );
 

@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import { newMatch, openOver, type State } from '../shared/cricket.ts';
 import { app } from '../server/src/app.ts';
+import { config } from '../server/src/config.ts';
 import { applySchema, db, feedDb, tx } from '../server/src/db.ts';
 import { ensureAdmin } from '../server/src/modules/auth/auth.ts';
 import { bowlDue, ensureDemoMatch } from '../server/src/modules/feed/bowl.ts';
@@ -37,6 +38,17 @@ test('health is exactly what the brief asks for', async () => {
   const r = await fetch(`${api}/health`);
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { status: 'ok' });
+});
+
+test('a match waiting for AI lines says so, instead of claiming to be live', async () => {
+  const matchStatus = async () => ((await (await fetch(`${api}/matches`)).json()) as any).matches[0].status;
+  assert.equal(await matchStatus(), 'live');
+  config.GROQ_API_KEY = 'test-only'; // never sent: nothing here starts the writer
+  assert.equal(await matchStatus(), 'upcoming');
+  await db.query('UPDATE matches SET last_seq = 5');
+  assert.equal(await matchStatus(), 'paused');
+  await db.query('UPDATE matches SET last_seq = 0');
+  config.GROQ_API_KEY = undefined;
 });
 
 test('signup and login return a token and user, never the password hash', async () => {
