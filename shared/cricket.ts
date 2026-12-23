@@ -63,6 +63,10 @@ export type LiveBall = Pick<Ball, 'innings' | 'over' | 'ball' | 'result' | 'runs
   type: 'ball'; seq: number; match: number; batter: string; bowler: string; text: string; ai: boolean; at: number;
 };
 
+/** `afterBall` is the last ball it includes, so an older answer can never replace a newer one. */
+export type Board = { afterBall: number; leaderboard: { rank: number; userId: number; name: string; points: number; correct: number }[] };
+export type Prediction = { match: number; innings: 1 | 2; over: number; bucket: Bucket; status: 'pending' | 'scored' | 'void'; points: number };
+
 export type OverRef = { loop: number; innings: 1 | 2; over: number };
 
 export const newMatch = (loop: number): State => ({

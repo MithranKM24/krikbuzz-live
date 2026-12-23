@@ -3,6 +3,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { batterName, bowlerName, templateLine, type LiveBall } from '../../../../shared/cricket.ts';
 import { db, feedDb } from '../../db.ts';
+import { leaderboard } from '../predictions/leaderboard.ts';
 
 // Sends balls to browsers. The database is the source of truth: every server reads new balls from it, and every
 // socket has one position. A socket is only ever sent the ball after its position, so nothing is missed or repeated.
@@ -65,6 +66,30 @@ export async function* history(since: number) {
 type Viewer = { ws: WebSocket; next: number; busy: boolean; alive: boolean };
 const viewers = new Set<Viewer>();
 
+/** For everything that is not a ball. These have no `seq`: that belongs to balls alone. */
+function broadcast(message: object) {
+  const text = JSON.stringify(message);
+  for (const { ws } of viewers) {
+    // Someone this far behind would only fall further back. They reconnect and catch up.
+    if (ws.bufferedAmount > 1_000_000) ws.terminate();
+    else if (ws.readyState === ws.OPEN) ws.send(text);
+  }
+}
+
+let shownBoard = '[]';
+let scoring: Promise<void> | undefined;
+/** Checked after every ball and sent only when it changed, so no way of ending an over can be missed. */
+async function sendLeaderboard() {
+  try {
+    const board = await leaderboard('demo');
+    const text = JSON.stringify(board.leaderboard);
+    if (text !== shownBoard) broadcast({ type: 'leaderboard', ...board });
+    shownBoard = text;
+  } catch (e) {
+    console.error('leaderboard not sent:', (e as Error).message);
+  }
+}
+
 /** The only place balls are sent. Waits for each page to leave, so a slow viewer never fills our memory. */
 async function pump(v: Viewer) {
   if (v.busy) return;
@@ -90,12 +115,15 @@ export const wake = () => (reading ??= readNew().finally(() => { reading = undef
 let reading: Promise<void> | undefined;
 let stopped = false;
 async function readNew() {
+  const before = last;
   for (let fresh; !stopped && (fresh = await readBalls(feedDb, last, PAGE)).length; ) {
     log.push(...fresh);
     last += fresh.length;
     if (log.length > KEEP + PAGE) log = log.slice(-KEEP);
     for (const v of viewers) void pump(v);
   }
+  // If one is still being read, the next ball will do.
+  if (last > before && viewers.size) scoring ??= sendLeaderboard().finally(() => { scoring = undefined; });
 }
 
 const upgrades = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
@@ -144,11 +172,12 @@ export async function startHub(server: Server) {
   });
 }
 
-/** Waits for a read in progress, so the database is not closed underneath it. */
+/** Waits for reads in progress, so the database is not closed underneath it. */
 export async function stopHub() {
   stopped = true;
   timers.forEach(clearInterval);
   await reading?.catch(() => {});
+  await scoring;
   for (const v of viewers) v.ws.close(1001); // tells browsers to reconnect
 }
 

@@ -23,6 +23,7 @@ async function viewers(group: 'live' | 'replay', port: number) {
       ws.on('message', (data: Buffer) => {
         if (cut) return;
         const text = data.toString('latin1');
+        if (!text.startsWith('{"type":"ball"')) return; // leaderboard
         const seq = parseInt(text.slice(21, 32)); // {"type":"ball","seq":123,
         if (v.seq >= 0 && seq !== v.seq + 1) v.wrong++;
         v.seq = seq;
