@@ -20,6 +20,10 @@ npm run dev             # http://localhost:3000
 The match starts at once. With a `GROQ_API_KEY`, AI lines are written in the background, and a ball with no AI line
 yet shows a template line, labelled as such. Writing every line takes over a day on Groq's free plan.
 
+AI lines ship with the app in `server/data/commentary.json`, and a new database loads them when the server starts.
+**That file is not there yet, because the lines are still being written.** `npm run commentary:export` creates it, but
+only once all 1,650 possible balls have a valid AI line.
+
 While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
 
 Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
@@ -29,6 +33,7 @@ Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
 ```bash
 npm run typecheck
 npm test                # uses the krikbuzz_test database and empties it
+npm run check:release   # fails unless every possible ball has a valid AI line in the project
 npm run test:size       # storage with 1.6 million balls
 npm run test:load       # 50 live viewers while 50 replay 1.24 million balls, about 11 minutes
 ```
@@ -55,7 +60,7 @@ on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used t
 | Login and roles | Server done |
 | Match simulator, scoring, crash safety | Done |
 | Predictions: next over only, one per fan, scoring | Server done, leaderboard to come |
-| AI commentary | Writer works with Groq, lines being written |
+| AI commentary | **Incomplete.** Writer, checks and packaging work, lines still being written |
 | WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |
 | Chat, Ask the match, scorecard | Not started |

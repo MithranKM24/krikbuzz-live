@@ -14,6 +14,8 @@
     "start": "node server/src/index.ts",
     "typecheck": "tsc",
     "test": "node --test --test-concurrency=1 'tests/*.test.ts'",
+    "commentary:export": "node --env-file=.env scripts/commentary.ts export",
+    "check:release": "node --env-file-if-exists=.env scripts/commentary.ts check",
     "test:size": "node tests/size.ts",
     "test:load": "node tests/load.ts"
   },
