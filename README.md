@@ -1,0 +1,44 @@
+# Krikbuzz Live
+
+A live cricket match centre: ball-by-ball feed, over predictions, fan chat and AI commentary.
+
+**Work in progress.** See the feature status below.
+
+## Run it locally
+
+You need Node 24 and PostgreSQL 17 with `initdb` and `pg_ctl` on your PATH. On a Mac with Homebrew, run
+`export PATH="$(brew --prefix postgresql@17)/bin:$PATH"` first.
+
+```bash
+npm install
+npm run db              # starts a private PostgreSQL in .pgdata, on port 5433
+cp .env.example .env    # then fill in JWT_SECRET and MATCH_SECRET
+npm run dev             # http://localhost:3000/api/matches
+```
+
+Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
+
+## Tests
+
+```bash
+npm run typecheck
+npm test                # uses the krikbuzz_test database and empties it
+npm run test:size       # storage with 1.6 million balls
+```
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Login and roles | Server done |
+| Match simulator, scoring, crash safety | Done |
+| Predictions: next over only, one per fan, scoring | Server done, leaderboard to come |
+| AI commentary | Writer built, not yet run against Groq |
+| WebSocket feed and replay | Not started |
+| Chat, Ask the match, web app | Not started |
+
+## AI usage log
+
+| Date | Tool | Used for |
+|---|---|---|
+| 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, Day 1 server code and tests |
