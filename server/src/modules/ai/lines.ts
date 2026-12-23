@@ -22,16 +22,20 @@ const FACT_SETS = pairs.length * RESULTS.length;
 const byFacts = new Map<string, Line[]>();
 const byId = new Map<number, Line>();
 const used = new Map<string, number>();
+const lastVersion = new Map<string, number>();
 const key = (f: Facts) => `${f.innings}|${f.striker}|${f.bowler}|${f.result}`;
 
-function remember(f: Facts, line: Line) {
-  byFacts.set(key(f), [...(byFacts.get(key(f)) ?? []), line]);
+function remember(f: Facts, line: Line, version: number) {
   byId.set(line.id, line);
+  lastVersion.set(key(f), Math.max(version, lastVersion.get(key(f)) ?? 0));
+  // A saved line that fails today's checks stays in the database but is not used again, so a new one gets written.
+  if (problemWith(line.line, f)) return;
+  byFacts.set(key(f), [...(byFacts.get(key(f)) ?? []), line]);
 }
 
 export async function loadLines() {
-  const { rows } = await db.query('SELECT id, innings, batter AS striker, bowler, result, line, model FROM commentary_lines ORDER BY id');
-  for (const r of rows) if (!byId.has(r.id)) remember(r, r);
+  const { rows } = await db.query('SELECT id, innings, batter AS striker, bowler, result, version, line, model FROM commentary_lines ORDER BY id');
+  for (const r of rows) if (!byId.has(r.id)) remember(r, r, r.version);
 }
 
 /** With a Groq key, the match waits until every possible ball has an AI line. Without one, it uses templates. */
@@ -55,7 +59,13 @@ const SAYS: Record<Result, RegExp> = {
 const OUT = /\b(out|wicket|dismissed|dismissal|departs|gone)\b/;
 // Common things the facts do not contain, so a line that says them has made them up.
 const INVENTED =
-  /\d|\b(cover|covers|point|slips?|gully|square|deep|midwicket|mid-?(on|off|wicket)|long-?(on|off)|fine leg|third man|keeper|yorker|bouncer|full toss|spin|spinner|pace|seam|swing|crowd|fifty|hundred|century|over|overs|innings|score|scoreboard|target|chase|first|last|final|again|another|hat-?trick|partnership|today|umpires?|batsman|driv(e|es|en|ing)|drove|flick\w*|edg(e|es|ed|ing)|pull(s|ed)?|cuts?|sweep\w*|swept|glanc\w*|hook(s|ed)?|loft\w*|throw\w*|stands|ropes?|fence|wicketkeeper|fans|leg side|down the ground|length|momentum|tally|free hit)\b/;
+  /\d|\b(cover|covers|point|slips?|gully|square|deep|midwicket|mid-?(on|off|wicket)|long-?(on|off)|fine leg|third man|keeper|yorker|bouncer|full toss|spin|spinner|pace|seam|swing|crowd|fifty|hundred|century|over|overs|innings|score|scoreboard|target|chase|first|last|final|again|another|hat-?trick|partnership|today|umpires?|batsm[ae]n|driv(e|es|en|ing)|drove|flick\w*|edg(e|es|ed|ing)|pull(s|ed)?|cuts?|sweep\w*|swept|glanc\w*|hook(s|ed)?|loft\w*|throw\w*|stands|ropes?|fence|wicketkeeper|fans|leg side|down the ground|length|momentum|tally|free hit|slic(e|es|ed|ing)|carv\w*|scoop\w*|chip(s|ped)?|flight\w*|googly)\b/;
+// Cricket that cannot be true for that result. The wicketkeeper makes a stumping, never the bowler, and a four has bounced.
+const IMPOSSIBLE: Partial<Record<Result, RegExp>> = {
+  '4': /\b(soar\w*|sky\w*|fl(y|ies|ying|ew)|air|clears)\b/, '6': /\b(rac(es?|ed|ing)|rolls?|ground)\b/,
+  bye: /\bscor|for the batter/, legbye: /\bscor|for the batter/,
+  runout: /\b(stumps|bails|direct|run out by)\b/, stumped: /\b(stumps|bails|stumped by \w+(?!['\w]))/,
+};
 /** Shown to the AI as correct, and never accepted back: a copied example would be our line, not the AI's. */
 const EXAMPLES: Record<Result, string> = {
   '0': 'Jones keeps Smith honest and there is no run from it.',
@@ -89,16 +99,22 @@ const surnames = TEAMS.flatMap((t) => t.players.map(surname));
 
 /** Returns why a line cannot be used, or null if it agrees with the facts. */
 export function problemWith(line: string, f: Facts): string | null {
-  const text = line.toLowerCase();
+  const text = line.toLowerCase().replace(/’/g, "'").replace(/[‐‑–—]/g, '-');
   if (line.length < 15 || line.length > 160 || line.includes('\n')) return 'length';
+  // Brackets and the like mean the AI is talking to itself. The words are ones it has made up.
+  if (/[^a-z ,.!?;:'-]/.test(text) || /\b(typo|correct|bowlerly|pillby|bow)\b/.test(text)) return 'not a clean line';
   if (INVENTED.test(text)) return 'invented detail';
   const named = [surname(batterName(f.innings, f.striker)), surname(bowlerName(f.innings, f.bowler))];
   const has = (n: string) => new RegExp(`\\b${n}\\b`).test(text);
   if (!named.every(has) || surnames.some((n) => !named.includes(n) && has(n))) return 'names';
+  const capitals = line.match(/(?<!^|[.!?] )\b[A-Z][a-z]+/g) ?? [];
+  if (capitals.some((w) => !named.includes(w.toLowerCase()))) return 'names';
   if (!SAYS[f.result].test(text)) return 'result missing';
   if (RESULTS.some((r) => r !== f.result && SAYS[r].test(text))) return 'another result';
   if (/\boverstep/.test(text) && f.result !== 'noball') return 'another result';
   if (OUT.test(text) && !/^(bowled|caught|lbw|runout|stumped)$/.test(f.result)) return 'false wicket';
+  // Only an odd number of runs changes the strike.
+  if (IMPOSSIBLE[f.result]?.test(text) || (/^[0246]$/.test(f.result) && /\brotat/.test(text)) || /\b(keep|retain)\w* (the )?strike(?! rotating)/.test(text)) return 'impossible';
   if (isCopy(text, f.result, named)) return 'copied example';
   return null;
 }
@@ -108,7 +124,7 @@ Every line must:
 - contain BOTH surnames, the batter's and the bowler's
 - contain the exact words given for its result
 - be one natural, grammatical sentence of 8 to 16 words that a TV commentator would say
-Say only what happened between batter and bowler. Never mention where the ball went or pitched, fielders, who took a catch or made a throw, umpires, the kind of shot or delivery, score, over, match situation, crowd, earlier or later balls, digits, or any other result. Use "out" only for wickets.
+Say only what happened between batter and bowler. Never mention where the ball went or pitched, fielders, who took a catch or made a throw, umpires, the kind of shot or delivery, score, over, match situation, crowd, earlier or later balls, digits, or any other result. Use "out" only for wickets. A four runs along the ground, only one or three runs rotate the strike, and the wicketkeeper, not the bowler, makes a stumping.
 Correct examples for batter Smith and bowler Jones. Be as accurate as these, but NEVER reuse their phrases. Copies are thrown away:
 ${RESULTS.map((r) => `${r}: ${EXAMPLES[r]}`).join('\n')}
 Reply with JSON only, using the result keys exactly as given: {"lines":[{"result":"<key>","line":"<text>"}]}`;
@@ -134,6 +150,7 @@ export async function writePair(p: Pair, model: string) {
     const line = String(item?.line).trim();
     const facts = { ...p, result };
     const left = wanted.get(result) ?? 0;
+    const version = (lastVersion.get(key(facts)) ?? 0) + 1;
     const known = byFacts.get(key(facts)) ?? [];
     if (left < 1 || problemWith(line, facts) || known.some((l) => l.line === line)) {
       progress.rejected++;
@@ -142,13 +159,13 @@ export async function writePair(p: Pair, model: string) {
     const { rows } = await db.query(
       `INSERT INTO commentary_lines (innings, batter, bowler, result, version, line, model) VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT DO NOTHING RETURNING id`,
-      [p.innings, p.striker, p.bowler, result, known.length + 1, line, model],
+      [p.innings, p.striker, p.bowler, result, version, line, model],
     );
     if (!rows[0]) {
       await loadLines(); // another server wrote this one
       continue;
     }
-    remember(facts, { id: rows[0].id, line, model });
+    remember(facts, { id: rows[0].id, line, model }, version);
     wanted.set(result, left - 1);
     progress.accepted++;
   }
