@@ -58,6 +58,11 @@ export type Ball = {
   wickets: number;
 };
 
+/** One ball as it is sent to the browser. `text` is the commentary, and `ai` says whether an AI wrote it. */
+export type LiveBall = Pick<Ball, 'innings' | 'over' | 'ball' | 'result' | 'runs' | 'score' | 'wickets'> & {
+  type: 'ball'; seq: number; match: number; batter: string; bowler: string; text: string; ai: boolean; at: number;
+};
+
 export type OverRef = { loop: number; innings: 1 | 2; over: number };
 
 export const newMatch = (loop: number): State => ({

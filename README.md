@@ -13,11 +13,14 @@ You need Node 24 and PostgreSQL 17 with `initdb` and `pg_ctl` on your PATH. On a
 npm install
 npm run db              # starts a private PostgreSQL in .pgdata, on port 5433
 cp .env.example .env    # then fill in JWT_SECRET and MATCH_SECRET
-npm run dev             # http://localhost:3000/api/matches
+npm run build           # builds the web app
+npm run dev             # http://localhost:3000
 ```
 
 With a `GROQ_API_KEY`, the match waits until every possible ball has an AI line, which takes about a day on Groq's
 free plan. To play straight away with labelled template commentary, run `GROQ_API_KEY= npm run dev`.
+
+While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
 
 Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
 
@@ -27,7 +30,23 @@ Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
 npm run typecheck
 npm test                # uses the krikbuzz_test database and empties it
 npm run test:size       # storage with 1.6 million balls
+npm run test:load       # 50 live viewers while 50 replay 1.24 million balls, about 11 minutes
 ```
+
+### Replay load test, 23 Dec 2026
+
+**A local test: server, database and all 100 viewers on one Mac, so there was no internet delay.** It has not been run
+on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used template commentary.
+
+| Measured | Result | Limit |
+|---|---|---|
+| Balls missing, repeated or out of order, of 62 million delivered | 0 | 0 |
+| Live delivery to 50 viewers while 50 others replayed | median 137 ms, 99% 346 ms, slowest 396 ms | 1 s |
+| Live delivery to the other 50 once they had caught up | median 114 ms, 99% 203 ms, slowest 204 ms | 1 s |
+| Replaying all 1,240,000 balls, 50 viewers at once | all caught up, 163 s | reported only |
+| Connections cut during replay and resumed | 30 of 30 | all |
+| Server memory, highest | 279 MB | 400 MB |
+| Longest gap between balls | 2.78 s | 3 s |
 
 ## Feature status
 
@@ -37,8 +56,9 @@ npm run test:size       # storage with 1.6 million balls
 | Match simulator, scoring, crash safety | Done |
 | Predictions: next over only, one per fan, scoring | Server done, leaderboard to come |
 | AI commentary | Writer works with Groq, lines being written |
-| WebSocket feed and full replay | Server done, 50-viewer test to come |
-| Chat, Ask the match, web app | Not started |
+| WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
+| Web app: scoreboard, ball feed, commentary, reconnecting | Done |
+| Chat, Ask the match, scorecard | Not started |
 
 ## Roadmap
 
@@ -52,5 +72,5 @@ npm run test:size       # storage with 1.6 million balls
 
 | Date | Tool | Used for |
 |---|---|---|
-| 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, Day 1 server code and tests |
+| 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web app and tests |
 | 23 Dec 2026 | Groq, `gpt-oss-120b` | Writes the commentary lines, each checked by our code before it is saved |

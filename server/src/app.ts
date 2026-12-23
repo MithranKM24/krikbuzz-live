@@ -20,4 +20,5 @@ app.use('/api/matches', matches, predictions);
 app.use('/api', () => {
   throw new HttpError(404, 'Not found');
 });
+app.use(express.static('web/dist'));
 app.use(onError);

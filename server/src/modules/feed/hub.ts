@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { batterName, bowlerName, templateLine } from '../../../../shared/cricket.ts';
+import { batterName, bowlerName, templateLine, type LiveBall } from '../../../../shared/cricket.ts';
 import { db, feedDb } from '../../db.ts';
 
 // Sends balls to browsers. The database is the source of truth: every server reads new balls from it, and every
@@ -26,7 +26,7 @@ async function readBalls(pool: typeof db, after: number, limit: number): Promise
       batter: batterName(b.innings, b.striker), bowler: bowlerName(b.innings, b.bowler),
       result: b.result, runs: b.runs, score: b.score, wickets: b.wickets,
       text: b.line ?? templateLine(b), ai: b.line !== null, at: b.bowled_at.getTime(),
-    });
+    } satisfies LiveBall);
   });
 }
 

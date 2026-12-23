@@ -9,15 +9,20 @@
     "db": "test -d .pgdata || initdb -D .pgdata -U postgres -A trust >/dev/null; pg_ctl -D .pgdata -l .pgdata/log -o '-p 5433 -k /tmp -c max_wal_size=128MB' -w start; for d in krikbuzz krikbuzz_test; do createdb -h localhost -p 5433 -U postgres $d 2>/dev/null || true; done",
     "db:stop": "pg_ctl -D .pgdata stop",
     "dev": "node --env-file=.env --watch server/src/index.ts",
+    "dev:web": "vite",
+    "build": "vite build",
     "start": "node server/src/index.ts",
     "typecheck": "tsc",
     "test": "node --test --test-concurrency=1 'tests/*.test.ts'",
-    "test:size": "node tests/size.ts"
+    "test:size": "node tests/size.ts",
+    "test:load": "node tests/load.ts"
   },
   "dependencies": {
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
@@ -26,7 +31,11 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
-    "typescript": "^7.1.2"
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }

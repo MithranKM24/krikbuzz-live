@@ -32,7 +32,7 @@ export async function startServer(extra: Record<string, string> = {}) {
     child.stdout.on('data', (d) => { const m = /listening on (\d+)/.exec(String(d)); if (m) resolve(Number(m[1])); });
     exited.then(() => reject(new Error(`the server stopped before it was ready: ${errors}`)));
   });
-  return { port, errors: () => errors, kill: async (signal: NodeJS.Signals = 'SIGKILL') => { child.kill(signal); await exited; } };
+  return { port, pid: child.pid!, errors: () => errors, kill: async (signal: NodeJS.Signals = 'SIGKILL') => { child.kill(signal); await exited; } };
 }
 
 export const post = (url: string, body: unknown, token?: string) =>
