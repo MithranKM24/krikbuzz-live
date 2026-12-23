@@ -17,8 +17,8 @@ npm run build           # builds the web app
 npm run dev             # http://localhost:3000
 ```
 
-With a `GROQ_API_KEY`, the match waits until every possible ball has an AI line, which takes about a day on Groq's
-free plan. To play straight away with labelled template commentary, run `GROQ_API_KEY= npm run dev`.
+The match starts at once. With a `GROQ_API_KEY`, AI lines are written in the background, and a ball with no AI line
+yet shows a template line, labelled as such. Writing every line takes over a day on Groq's free plan.
 
 While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
 

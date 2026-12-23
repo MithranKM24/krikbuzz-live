@@ -38,8 +38,6 @@ export async function loadLines() {
   for (const r of rows) if (!byId.has(r.id)) remember(r, r, r.version);
 }
 
-/** With a Groq key, the match waits until every possible ball has an AI line. Without one, it uses templates. */
-export const linesReady = () => !config.GROQ_API_KEY || byFacts.size === FACT_SETS;
 export const coverage = () => ({ ballTypes: FACT_SETS, ballTypesWithAiLine: byFacts.size, aiLines: [...byFacts.values()].flat().length });
 export const lineById = (id: number | null) => (id === null ? undefined : byId.get(id));
 
@@ -179,7 +177,7 @@ const WRITER = 'openai/gpt-oss-120b';
 export async function writeLines() {
   if (!config.GROQ_API_KEY) return console.log('No GROQ_API_KEY: commentary will be templates, not AI');
   for (;;) {
-    // Balls with no line at all come first, because the match cannot start without them.
+    // Balls with no line at all come first, because until then they are shown with a template.
     const p = pairs.filter((x) => missing(x).length).sort((a, b) => uncovered(b) - uncovered(a))[0];
     if (!p) return console.log('commentary: every line is written');
     try {

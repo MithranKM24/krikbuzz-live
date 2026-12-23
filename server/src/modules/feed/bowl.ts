@@ -3,7 +3,7 @@ import { bowl, newMatch, openOver, pickResult, pointsFor, BUCKETS, type State } 
 import { config } from '../../config.ts';
 import { db, feedDb, tx, type Client } from '../../db.ts';
 import { HttpError } from '../../http.ts';
-import { linesReady, nextLineId } from '../ai/lines.ts';
+import { nextLineId } from '../ai/lines.ts';
 
 /** 0 to 1, fixed by the secret and the ball's position, so it cannot be guessed but tests can repeat it. */
 export const roll = (secret: string, loop: number, delivery: number) =>
@@ -68,7 +68,6 @@ export async function simulate(matchId: string) {
   const day = new Date().toISOString().slice(0, 10);
   if (simulated.day !== day) simulated = { day, count: 0 };
   if (simulated.count >= 2_000) throw new HttpError(429, 'Daily limit reached');
-  if (!linesReady()) throw new HttpError(409, 'The match has not started yet');
   const seq = await tx(db, (c) => bowlDue(c, matchId, true));
   if (seq === null) throw new HttpError(429, 'One ball a second at most');
   simulated.count++;
@@ -82,7 +81,7 @@ let stopped = false;
 export function startFeed() {
   const tick = async () => {
     try {
-      if (linesReady()) await tx(feedDb, (c) => bowlDue(c, 'demo'));
+      await tx(feedDb, (c) => bowlDue(c, 'demo'));
     } catch (e) {
       console.error('ball not bowled, trying again:', (e as Error).message);
     }

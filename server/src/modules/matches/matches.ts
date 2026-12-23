@@ -4,7 +4,7 @@ import { TEAMS, type State } from '../../../../shared/cricket.ts';
 import { db } from '../../db.ts';
 import { HttpError } from '../../http.ts';
 import { requireAdmin } from '../auth/auth.ts';
-import { coverage, linesReady } from '../ai/lines.ts';
+import { coverage } from '../ai/lines.ts';
 import { simulate } from '../feed/bowl.ts';
 import { history, parseSince } from '../feed/hub.ts';
 
@@ -24,7 +24,7 @@ matches.get('/', async (_req, res) => {
     matches: rows.map((m) => ({
       id: m.id,
       name: `${TEAMS[0].name} v ${TEAMS[1].name}`,
-      status: linesReady() ? 'live' : m.last_seq ? 'paused' : 'upcoming', // no balls are bowled until every one can have an AI line
+      status: 'live', // the demo match never stops
       lastSeq: m.last_seq,
       firstSeq: m.last_seq - m.state.delivery + 1, // the current match's first ball
       innings: m.state.innings,

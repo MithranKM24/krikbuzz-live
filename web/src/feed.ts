@@ -1,8 +1,7 @@
 import type { LiveBall } from '../../shared/cricket.ts';
 import { addBalls } from './view.ts';
 
-// upcoming and paused come from the server: it is working, but no balls are being bowled yet.
-export type Status = 'connecting' | 'upcoming' | 'paused' | 'live' | 'reconnecting';
+export type Status = 'connecting' | 'live' | 'reconnecting';
 export type Feed = { balls: LiveBall[]; status: Status };
 
 /**
@@ -17,7 +16,6 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
   let ws: WebSocket | undefined;
   let seq = -1; // the last ball we have
   let failures = 0;
-  let playing = false;
   let arrived: LiveBall[] = [];
   type Timer = ReturnType<typeof setTimeout>;
   let retry: Timer | undefined, silence: Timer | undefined, draw: Timer | undefined;
@@ -47,15 +45,10 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
       const match = (await res.json()).matches[0];
       if (stopped) return;
       newest = match.lastSeq;
-      playing = match.status === 'live';
       if (seq > newest || seq < match.firstSeq - 1) { // first visit, or a new match began while we were away
         seq = match.firstSeq - 1;
         arrived = [];
         if (feed.balls.length) show({ balls: [] });
-      }
-      if (!playing) {
-        failures = 0;
-        show({ status: match.status });
       }
     } catch {
       return again();
@@ -65,8 +58,7 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
     ws = socket;
     const listen = () => {
       clearTimeout(silence);
-      // With no play there is nothing to hear, so only look again now and then, without calling it a lost connection.
-      silence = playing ? setTimeout(again, silenceMs) : setTimeout(connect, silenceMs * 5);
+      silence = setTimeout(again, silenceMs);
     };
     listen();
     socket.onclose = () => { if (ws === socket) again(); };
@@ -77,7 +69,6 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
       if (ball.seq !== seq + 1) return again(); // never show a gap or a repeat, ask again from the last good ball
       seq = ball.seq;
       failures = 0;
-      if (seq > newest) playing = true; // bowled since we connected
       listen();
       arrived.push(ball);
       // Missed balls arrive hundreds at a time, so they are drawn together.
@@ -85,7 +76,7 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
         draw = undefined;
         const fresh = arrived;
         arrived = [];
-        if (fresh.length) show({ balls: addBalls(feed.balls, fresh), ...(playing && ws && { status: 'live' }) });
+        if (fresh.length) show({ balls: addBalls(feed.balls, fresh), ...(ws && { status: 'live' }) });
       }, 30);
     };
   }

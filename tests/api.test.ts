@@ -40,15 +40,15 @@ test('health is exactly what the brief asks for', async () => {
   assert.deepEqual(await r.json(), { status: 'ok' });
 });
 
-test('a match waiting for AI lines says so, instead of claiming to be live', async () => {
-  const matchStatus = async () => ((await (await fetch(`${api}/matches`)).json()) as any).matches[0].status;
-  assert.equal(await matchStatus(), 'live');
+test('the demo match stays live even before every AI line is written', async () => {
   config.GROQ_API_KEY = 'test-only'; // never sent: nothing here starts the writer
-  assert.equal(await matchStatus(), 'upcoming');
-  await db.query('UPDATE matches SET last_seq = 5');
-  assert.equal(await matchStatus(), 'paused');
-  await db.query('UPDATE matches SET last_seq = 0');
+  const { matches } = (await (await fetch(`${api}/matches`)).json()) as any;
+  assert.equal(matches[0].status, 'live');
+  assert.ok(await bowlNow());
+  assert.equal((await db.query('SELECT line_id FROM balls')).rows[0].line_id, null); // shown as a template
   config.GROQ_API_KEY = undefined;
+  await db.query('TRUNCATE balls; DELETE FROM matches');
+  await ensureDemoMatch();
 });
 
 test('signup and login return a token and user, never the password hash', async () => {

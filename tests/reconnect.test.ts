@@ -91,28 +91,11 @@ test('a skipped, repeated or silent feed makes the page ask again from its last 
   assert.deepEqual(page.seqs.slice(0, 6), [1, 2, 3, 4, 5, 6]);
 });
 
-test('before the match starts the page says so, and starts by itself', { timeout: 20_000 }, async () => {
-  let bowlNow = (..._seqs: number[]) => {};
-  const server = await fakeServer((send) => { bowlNow = send; });
-  server.match.status = 'upcoming';
-  const page = follow(server.origin, 200);
-  await page.until('upcoming', () => page.feed.status === 'upcoming');
-  await sleep(1_500); // long enough to look again, which must not be shown as a lost connection
-  assert.ok(server.since.length > 1);
-  assert.deepEqual(page.statuses, ['upcoming']);
-  bowlNow(1);
-  await page.until('live', () => page.feed.status === 'live');
-  assert.deepEqual(page.seqs, [1]);
-  page.stop();
-  server.close();
-});
-
-test('a paused match shows its earlier balls, and a server that is down is reported as down', { timeout: 20_000 }, async () => {
+test('a server that goes down is reported, and its balls stay on the screen', { timeout: 20_000 }, async () => {
   const server = await fakeServer((send, since) => { if (since === 0) send(1, 2, 3); });
-  Object.assign(server.match, { status: 'paused', lastSeq: 3 });
+  server.match.lastSeq = 3;
   const page = follow(server.origin);
   await page.until('three balls', () => page.seqs.length === 3);
-  assert.equal(page.feed.status, 'paused');
   server.close();
   await page.until('reconnecting', () => page.feed.status === 'reconnecting');
   assert.equal(page.feed.balls.length, 3); // the balls stay on the screen
