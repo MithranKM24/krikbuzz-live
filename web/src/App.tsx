@@ -1,5 +1,6 @@
 import { describe, isWicket, type LiveBall } from '../../shared/cricket.ts';
 import { Account, LoginDialog } from './Account.tsx';
+import { Chat } from './Chat.tsx';
 import type { Feed, Status } from './feed.ts';
 import { Leaderboard } from './Leaderboard.tsx';
 import { Predict } from './Predict.tsx';
@@ -10,7 +11,7 @@ import { badge, byOver, kind, overs, scoreboard, teamName } from './view.ts';
 const STATUS: Record<Status, string> = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting' };
 
 export function App() {
-  const { balls, status, board } = useFeed();
+  const { balls, status, board, chat } = useFeed();
   return (
     <>
       <header className="top">
@@ -23,7 +24,7 @@ export function App() {
         {status === 'reconnecting' && (
           <p className="notice">{balls.length ? 'Connection lost. Reconnecting, and any missed balls will be filled in.' : 'The match cannot be reached right now. Trying again.'}</p>
         )}
-        {balls.length ? <Match balls={balls} board={board} /> : status !== 'reconnecting' && <Waiting status={status} />}
+        {balls.length ? <Match balls={balls} board={board} chat={chat} /> : status !== 'reconnecting' && <Waiting status={status} />}
       </main>
     </>
   );
@@ -37,7 +38,7 @@ const Waiting = ({ status }: { status: Status }) => (
   </section>
 );
 
-function Match({ balls, board }: Pick<Feed, 'balls' | 'board'>) {
+function Match({ balls, board, chat }: Omit<Feed, 'status'>) {
   const s = scoreboard(balls);
   return (
     <>
@@ -65,7 +66,7 @@ function Match({ balls, board }: Pick<Feed, 'balls' | 'board'>) {
       <Announcer ball={s.latest} />
 
       <Predict balls={balls} />
-      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Leaderboard', <Leaderboard board={board} />]]} />
+      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Leaderboard', <Leaderboard board={board} />], ['Chat', <Chat messages={chat} />]]} />
     </>
   );
 }

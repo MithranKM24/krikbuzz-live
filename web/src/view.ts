@@ -1,4 +1,4 @@
-import { isLegal, isWicket, OVERS, TEAMS, type LiveBall } from '../../shared/cricket.ts';
+import { isLegal, isWicket, OVERS, TEAMS, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
 
 // What the screen shows, worked out from the balls alone. No React here, so it can be tested directly.
 
@@ -36,6 +36,15 @@ export function scoreboard(balls: LiveBall[]) {
     chase,
     over: balls.filter((b) => b.innings === latest.innings && b.over === latest.over),
   };
+}
+
+/**
+ * Each message once, in order, the newest 200. `from` is where a list just loaded from the server starts:
+ * messages could be missing between it and anything older, so the older ones go.
+ */
+export function addChat(shown: ChatMessage[], fresh: ChatMessage[], from = 0): ChatMessage[] {
+  const byId = new Map([...shown.filter((m) => m.id >= from), ...fresh].map((m) => [m.id, m]));
+  return [...byId.values()].sort((a, b) => a.id - b.id).slice(-200);
 }
 
 /** The over fans can predict now. The server decides, and this gives the same answer from the balls on the page. */

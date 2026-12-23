@@ -9,7 +9,8 @@ export class GroqError extends Error {
   }
 }
 
-export async function askGroq(model: string, system: string, user: string): Promise<{ json: unknown; tokens: number }> {
+type Options = { effort?: 'none' | 'low'; maxTokens?: number; timeoutMs?: number; temperature?: number };
+export async function askGroq(model: string, system: string, user: string, { effort = 'low', maxTokens = 5000, timeoutMs = 60_000, temperature }: Options = {}): Promise<{ json: unknown; tokens: number }> {
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { authorization: `Bearer ${config.GROQ_API_KEY}`, 'content-type': 'application/json' },
@@ -17,10 +18,11 @@ export async function askGroq(model: string, system: string, user: string): Prom
       model,
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       response_format: { type: 'json_object' },
-      reasoning_effort: 'low',
-      max_completion_tokens: 5000,
+      reasoning_effort: effort,
+      temperature,
+      max_completion_tokens: maxTokens,
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 429) throw new GroqError('limit reached, waiting', Number(res.headers.get('retry-after')) || 60);
   if (!res.ok) throw new GroqError(`Groq answered ${res.status}`);

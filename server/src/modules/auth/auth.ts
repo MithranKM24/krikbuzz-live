@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { config } from '../../config.ts';
 import { db } from '../../db.ts';
 import { HttpError } from '../../http.ts';
+import { hasBlockedWord } from '../chat/words.ts';
 
 const derive = promisify<string, Buffer, number, Buffer>(scrypt);
 
@@ -61,7 +62,7 @@ setInterval(() => {
 const email = z.email().max(200).toLowerCase();
 const password = z.string().min(6).max(128);
 // Unknown fields, including any `role`, are dropped here.
-const signupBody = z.object({ email, password, name: z.string().trim().min(1).max(40) });
+const signupBody = z.object({ email, password, name: z.string().trim().min(1).max(40).refine((n) => !hasBlockedWord(n), 'choose another name') });
 const loginBody = z.object({ email, password: z.string().max(128) });
 const nobody = await hashPassword(randomBytes(16).toString('hex'));
 

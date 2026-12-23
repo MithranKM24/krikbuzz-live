@@ -16,7 +16,7 @@ export const onError: ErrorRequestHandler = (e, _req, res, next) => {
     return void res.status(400).json({ error: [issue.path.join('.'), issue.message].filter(Boolean).join(': ') });
   }
   // Errors from express.json (bad JSON, body too large) carry their own 4xx status.
-  if (e.status >= 400 && e.status < 500) return void res.status(e.status).json({ error: e.message });
+  if (e instanceof HttpError || (e.status >= 400 && e.status < 500)) return void res.status(e.status).json({ error: e.message });
   console.error(e);
   res.status(500).json({ error: 'Something went wrong' });
 };

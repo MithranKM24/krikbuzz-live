@@ -2,6 +2,7 @@ import express from 'express';
 import { db } from './db.ts';
 import { HttpError, onError } from './http.ts';
 import { auth } from './modules/auth/auth.ts';
+import { chat } from './modules/chat/chat.ts';
 import { matches } from './modules/matches/matches.ts';
 import { predictions } from './modules/predictions/predictions.ts';
 
@@ -16,7 +17,7 @@ app.get('/api/health/match', async (_req, res) => {
   res.status(rowCount ? 200 : 503).json({ status: rowCount ? 'ok' : 'no recent ball' });
 });
 app.use('/api/auth', auth);
-app.use('/api/matches', matches, predictions);
+app.use('/api/matches', matches, predictions, chat);
 app.use('/api', () => {
   throw new HttpError(404, 'Not found');
 });

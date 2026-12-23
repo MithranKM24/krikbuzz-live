@@ -67,7 +67,7 @@ type Viewer = { ws: WebSocket; next: number; busy: boolean; alive: boolean };
 const viewers = new Set<Viewer>();
 
 /** For everything that is not a ball. These have no `seq`: that belongs to balls alone. */
-function broadcast(message: Exclude<LiveMessage, LiveBall>) {
+export function broadcast(message: Exclude<LiveMessage, LiveBall>) {
   const text = JSON.stringify(message);
   for (const { ws } of viewers) {
     // Someone this far behind would only fall further back. They reconnect and catch up.

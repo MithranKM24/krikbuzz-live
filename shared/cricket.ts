@@ -66,7 +66,8 @@ export type LiveBall = Pick<Ball, 'innings' | 'over' | 'ball' | 'result' | 'runs
 /** `afterBall` is the last ball it includes, so an older answer can never replace a newer one. */
 export type Board = { afterBall: number; leaderboard: { rank: number; userId: number; name: string; points: number; correct: number }[] };
 /** Everything the server sends on the socket. Only balls have a `seq`. */
-export type LiveMessage = LiveBall | ({ type: 'leaderboard' } & Board);
+export type LiveMessage = LiveBall | ({ type: 'leaderboard' } & Board) | ({ type: 'chat' } & ChatMessage);
+export type ChatMessage = { id: number; userId: number; name: string; text: string; at: number };
 export type Prediction = { match: number; innings: 1 | 2; over: number; bucket: Bucket; status: 'pending' | 'scored' | 'void'; points: number };
 
 export type OverRef = { loop: number; innings: 1 | 2; over: number };

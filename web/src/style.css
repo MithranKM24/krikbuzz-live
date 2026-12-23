@@ -86,6 +86,11 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 .leaders td:last-child, .leaders .me th { font-weight: 700; }
 .leaders .me { background: light-dark(#fff1cf, #3a2f12); }
 
+.chat form { display: flex; gap: .6rem; }
+.chat .hint, .chat .error { margin-top: .4rem; }
+.chat li { padding: .6rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.chat time { color: var(--soft); font-size: .85rem; margin-left: .5rem; }
+
 .now, .predict, .tabs { background: var(--card); border-radius: .75rem; padding: 1.25rem; }
 .now { min-height: 9rem; }
 .players { color: var(--soft); }

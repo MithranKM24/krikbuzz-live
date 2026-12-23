@@ -1,9 +1,9 @@
-import type { Board, LiveBall, LiveMessage } from '../../shared/cricket.ts';
-import { addBalls } from './view.ts';
+import type { Board, ChatMessage, LiveBall, LiveMessage } from '../../shared/cricket.ts';
+import { addBalls, addChat } from './view.ts';
 
 export type Status = 'connecting' | 'live' | 'reconnecting';
-/** `board` is undefined while it loads and null when loading failed. */
-export type Feed = { balls: LiveBall[]; status: Status; board?: Board | null };
+/** `board` and `chat` are undefined while they load and null when loading failed. */
+export type Feed = { balls: LiveBall[]; status: Status; board?: Board | null; chat?: ChatMessage[] | null };
 
 /**
  * Keeps the current match's balls up to date. After any break it asks for exactly the balls it missed.
@@ -41,16 +41,21 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
   const newBoard = (board: Board) => {
     if (!stopped && board.afterBall >= (feed.board?.afterBall ?? 0)) show({ board });
   };
-  /** Asked for once the socket is open, so a change cannot slip in between the two. */
-  async function loadBoard(socket: WebSocket) {
+  /** Asked for once the socket is open: what came before is in the answer and what comes after is sent to us, so nothing slips in between. */
+  async function loadRest(socket: WebSocket) {
     try {
-      const res = await fetch(`${origin}/api/matches/demo/leaderboard`, { signal: AbortSignal.timeout(8_000) });
-      if (!res.ok) throw new Error(String(res.status));
-      newBoard(await res.json());
+      const [board, chat] = await Promise.all(['leaderboard', 'chat'].map(async (part) => {
+        const res = await fetch(`${origin}/api/matches/demo/${part}`, { signal: AbortSignal.timeout(8_000) });
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      }));
+      if (stopped) return;
+      newBoard(board);
+      show({ chat: addChat(feed.chat ?? [], chat.messages, chat.messages[0]?.id) });
     } catch {
       if (ws !== socket) return;
-      if (!feed.board) show({ board: null });
-      reload = setTimeout(() => void loadBoard(socket), 5_000);
+      show({ board: feed.board ?? null, chat: feed.chat ?? null });
+      reload = setTimeout(() => void loadRest(socket), 5_000);
     }
   }
 
@@ -79,12 +84,13 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
       silence = setTimeout(again, silenceMs);
     };
     listen();
-    socket.onopen = () => void loadBoard(socket);
+    socket.onopen = () => void loadRest(socket);
     socket.onclose = () => { if (ws === socket) again(); };
     socket.onmessage = (e) => {
       if (ws !== socket) return;
       const ball: LiveMessage = JSON.parse(e.data);
       if (ball.type === 'leaderboard') return newBoard(ball);
+      if (ball.type === 'chat') return show({ chat: addChat(feed.chat ?? [], [ball]) });
       if (ball.type !== 'ball') return;
       if (ball.seq !== seq + 1) return again(); // never show a gap or a repeat, ask again from the last good ball
       seq = ball.seq;

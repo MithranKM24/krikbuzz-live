@@ -34,6 +34,7 @@ Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
 npm run typecheck
 npm test                # uses the krikbuzz_test database and empties it
 npm run check:release   # fails unless every possible ball has a valid AI line in the project
+npm run test:moderation # asks the real AI models about 20 labelled messages, needs GROQ_API_KEY
 npm run test:size       # storage with 1.6 million balls
 npm run test:load       # 50 live viewers while 50 replay 1.24 million balls, about 11 minutes
 ```
@@ -53,6 +54,21 @@ on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used t
 | Server memory, highest | 279 MB | 400 MB |
 | Longest gap between balls | 2.78 s | 3 s |
 
+### Chat moderation, 23 Dec 2026
+
+`npm test` uses a fake AI. This separate check asked the real models about 10 abusive and 10 fine messages in English,
+Hindi and Tamil, some of them disguised or telling the AI to ignore its rules.
+
+| Model, in the order they are asked | Right | Median time |
+|---|---|---|
+| `openai/gpt-oss-20b` | 20 of 20 | 436 ms |
+| `qwen/qwen3.8-27b` | 19 of 20, missed one Tamil insult | 518 ms |
+| `openai/gpt-oss-safeguard-20b` | 3 of 3, its limits are too low for more | 190 ms |
+
+Twenty messages show that it works, not how often it will be wrong. **Groq's free plan allows 100 requests a day for each
+model, so chat can check about 300 messages a day.** After that, or if Groq is down, a message gets a 503 and is not
+posted. Nothing is ever posted unchecked.
+
 ## Feature status
 
 | Feature | Status |
@@ -63,11 +79,12 @@ on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used t
 | AI commentary | **Incomplete.** Writer, checks and packaging work, lines still being written |
 | WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |
-| Chat, Ask the match, scorecard | Not started |
+| Fan chat, 5 messages per 10 seconds, every message checked by AI before it is posted | Done, see the limits below |
+| Ask the match, scorecard | Not started |
 
 ## Roadmap
 
-1. Live feed and web app, then the leaderboard and chat, then Ask the match and the scorecard. These are the mandatory features.
+1. Ask the match, the scorecard and the rest of the AI commentary. These are mandatory.
 2. Only once those are finished and stable, these good-to-haves. **Planned, not built:**
    - **G1:** two backend servers sharing the live feed through Redis Pub/Sub. Servers already read every ball from
      PostgreSQL, so Redis would only announce a new ball sooner and a lost message could not lose a ball.
@@ -79,3 +96,4 @@ on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used t
 |---|---|---|
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web app and tests |
 | 23 Dec 2026 | Groq, `gpt-oss-120b` | Writes the commentary lines, each checked by our code before it is saved |
+| 23 Dec 2026 | Groq, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b` | Check chat messages for abuse while the app runs |
