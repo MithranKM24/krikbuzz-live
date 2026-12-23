@@ -1,4 +1,5 @@
 import { describe, isWicket, type LiveBall } from '../../shared/cricket.ts';
+import { Account, LoginDialog } from './Account.tsx';
 import type { Status } from './feed.ts';
 import { useFeed } from './useFeed.ts';
 import { badge, byOver, kind, overs, scoreboard, teamName } from './view.ts';
@@ -12,7 +13,9 @@ export function App() {
       <header className="top">
         <h1>Krikbuzz Live</h1>
         <p className={`status ${status}`} role="status">{STATUS[status]}</p>
+        <Account />
       </header>
+      <LoginDialog />
       <main>
         {status === 'reconnecting' && (
           <p className="notice">{balls.length ? 'Connection lost. Reconnecting, and any missed balls will be filled in.' : 'The match cannot be reached right now. Trying again.'}</p>

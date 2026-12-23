@@ -20,5 +20,10 @@ app.use('/api/matches', matches, predictions);
 app.use('/api', () => {
   throw new HttpError(404, 'Not found');
 });
+app.use((_req, res, next) => {
+  // Only our own files may run. The login token is in the browser, so a foreign script must never get in.
+  res.set('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  next();
+});
 app.use(express.static('web/dist'));
 app.use(onError);
