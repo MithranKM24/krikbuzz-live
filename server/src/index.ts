@@ -22,7 +22,7 @@ server.listen(config.PORT, () => console.log(`listening on ${(server.address() a
 process.once('SIGTERM', async () => {
   server.close();
   await stopFeed();
-  stopHub();
+  await stopHub();
   await Promise.all([db.end(), feedDb.end()]);
   process.exit(0);
 });

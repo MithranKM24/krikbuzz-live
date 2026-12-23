@@ -86,19 +86,15 @@ async function pump(v: Viewer) {
 }
 
 /** Reads new balls and sends them. Safe to call at any time: Redis (planned, G1) would only call this sooner. */
-let reading = false;
-export async function wake() {
-  if (reading) return;
-  reading = true;
-  try {
-    for (let fresh; (fresh = await readBalls(feedDb, last, PAGE)).length; ) {
-      log.push(...fresh);
-      last += fresh.length;
-      if (log.length > KEEP + PAGE) log = log.slice(-KEEP);
-      for (const v of viewers) void pump(v);
-    }
-  } finally {
-    reading = false;
+export const wake = () => (reading ??= readNew().finally(() => { reading = undefined; }));
+let reading: Promise<void> | undefined;
+let stopped = false;
+async function readNew() {
+  for (let fresh; !stopped && (fresh = await readBalls(feedDb, last, PAGE)).length; ) {
+    log.push(...fresh);
+    last += fresh.length;
+    if (log.length > KEEP + PAGE) log = log.slice(-KEEP);
+    for (const v of viewers) void pump(v);
   }
 }
 
@@ -148,8 +144,11 @@ export async function startHub(server: Server) {
   });
 }
 
-export function stopHub() {
+/** Waits for a read in progress, so the database is not closed underneath it. */
+export async function stopHub() {
+  stopped = true;
   timers.forEach(clearInterval);
+  await reading?.catch(() => {});
   for (const v of viewers) v.ws.close(1001); // tells browsers to reconnect
 }
 
