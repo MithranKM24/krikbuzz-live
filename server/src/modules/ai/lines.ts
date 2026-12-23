@@ -40,6 +40,7 @@ export async function loadLines() {
 
 /** With a Groq key, the match waits until every possible ball has an AI line. Without one, it uses templates. */
 export const linesReady = () => !config.GROQ_API_KEY || byFacts.size === FACT_SETS;
+export const coverage = () => ({ ballTypes: FACT_SETS, ballTypesWithAiLine: byFacts.size, aiLines: [...byFacts.values()].flat().length });
 export const lineById = (id: number | null) => (id === null ? undefined : byId.get(id));
 
 /** Takes the versions in turn. NULL means there is no AI line for this ball. */

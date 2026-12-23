@@ -37,8 +37,16 @@ npm run test:size       # storage with 1.6 million balls
 | Match simulator, scoring, crash safety | Done |
 | Predictions: next over only, one per fan, scoring | Server done, leaderboard to come |
 | AI commentary | Writer works with Groq, lines being written |
-| WebSocket feed and replay | Not started |
+| WebSocket feed and full replay | Server done, 50-viewer test to come |
 | Chat, Ask the match, web app | Not started |
+
+## Roadmap
+
+1. Live feed and web app, then the leaderboard and chat, then Ask the match and the scorecard. These are the mandatory features.
+2. Only once those are finished and stable, these good-to-haves. **Planned, not built:**
+   - **G1:** two backend servers sharing the live feed through Redis Pub/Sub. Servers already read every ball from
+     PostgreSQL, so Redis would only announce a new ball sooner and a lost message could not lose a ball.
+   - **G2:** an AI innings summary, using only figures our code calculates from the stored balls.
 
 ## AI usage log
 
