@@ -17,12 +17,35 @@ npm run build           # builds the web app
 npm run dev             # http://localhost:3000
 ```
 
-The match starts at once. With a `GROQ_API_KEY`, AI lines are written in the background, and a ball with no AI line
-yet shows a template line, labelled as such. Writing every line takes over a day on Groq's free plan.
+The match starts at once. A ball with no approved AI sentence shows a template line, labelled as such.
 
-AI lines ship with the app in `server/data/commentary.json`, and a new database loads them when the server starts.
-**That file is not there yet, because the lines are still being written.** `npm run commentary:export` creates it, but
-only once all 1,650 possible balls have a valid AI line.
+### How the AI commentary works
+
+**The AI wrote the sentences before the match, and they are reused. It does not write a new answer for each ball.** A ball is bowled every 2.3 seconds, about
+35,500 a day, and Groq's free plan allows 100 requests a day.
+
+1. The AI (`gpt-oss-120b`) was given only a batter, a bowler and a result, and wrote 4,374 lines, each for one such ball.
+2. Our code rejects errors a program can prove. A person then reads a selection and approves or rejects each one.
+3. Approved lines are in `server/data/commentary.json`, each with the AI's original words. When a ball is bowled, the server
+   takes the next sentence for that result and puts in the names of that batter and bowler. No word is changed. The only other
+   difference is typographic: in 16 of the 180 sentences the AI typed a curly apostrophe (’), and the app shows a straight one (').
+4. The finished words are saved with the ball, together with the id of the AI's line they come from. So live viewers, replays,
+   restarts and every server show the same words, also after the sentences change.
+
+**Limits.** Wording comes back during a match: in 1,500 simulated matches with the 180 sentences, 41% of balls repeated a sentence
+already used in that match, and many others sound alike. A person can miss a mistake. Nothing can prove that an AI wrote a line, because
+Groq does not sign its answers: the release check compares each one with the database the AI's answers were saved in.
+
+`npm run commentary:build` creates `commentary.json` from the list a person marked. It holds 180 sentences.
+
+**If a sentence turns out to be wrong**, mark it `n` in the list, build the catalogue again and deploy it, so new balls stop
+using it. Old balls keep it, because history is not rewritten for a matter of taste. For a serious mistake, note the reason in
+the commit, make a backup, and run this with the id of the line in this database. Then restart every server, because they keep
+recent balls in memory. Those balls then show a labelled template, and `sentence_id` still says which sentence it was:
+
+```sql
+UPDATE balls SET text = NULL WHERE sentence_id = 123;
+```
 
 While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
 
@@ -33,7 +56,7 @@ Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
 ```bash
 npm run typecheck
 npm test                # uses the krikbuzz_test database and empties it
-npm run check:release   # fails unless every possible ball has a valid AI line in the project
+npm run check:release   # fails unless all 15 results have enough approved AI sentences. Needs the database with the AI's lines
 npm run test:moderation # asks the real AI models about 20 labelled messages, needs GROQ_API_KEY
 npm run test:size       # storage with 1.6 million balls
 npm run test:load       # 50 live viewers while 50 replay 1.24 million balls, about 11 minutes
@@ -76,7 +99,7 @@ posted. Nothing is ever posted unchecked.
 | Login, signup and roles | Done |
 | Match simulator, scoring, crash safety | Done |
 | Predictions: next over only, one per fan, scoring, live leaderboard | Done |
-| AI commentary | **Incomplete.** Writer, checks and packaging work, lines still being written |
+| AI commentary | **Incomplete.** Everything works except that the sentences still wait for approval |
 | WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |
 | Fan chat, 5 messages per 10 seconds, every message checked by AI before it is posted | Done, see the limits below |
@@ -95,5 +118,5 @@ posted. Nothing is ever posted unchecked.
 | Date | Tool | Used for |
 |---|---|---|
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web app and tests |
-| 23 Dec 2026 | Groq, `gpt-oss-120b` | Writes the commentary lines, each checked by our code before it is saved |
+| 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences ahead of play, each checked by our code before it was saved |
 | 23 Dec 2026 | Groq, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b` | Check chat messages for abuse while the app runs |

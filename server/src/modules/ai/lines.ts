@@ -4,8 +4,8 @@ import { config } from '../../config.ts';
 import { db } from '../../db.ts';
 import { askGroq, GroqError } from './groq.ts';
 
-// Commentary is written ahead of play, one set of ball facts at a time, so the feed never waits for AI.
-// A line knows only the innings, batter, bowler and result, which is why it stays true each time it is reused.
+// The checks for commentary, and the writer that asked the AI for it. The app does not start the writer: it shows only
+// the sentences a person approved, see catalogue.ts. A line knows only the innings, batter, bowler and result.
 
 type Facts = Pick<Ball, 'innings' | 'striker' | 'bowler' | 'result'>;
 type Line = { id: number; line: string; model: string };
@@ -21,7 +21,6 @@ const FACT_SETS = pairs.length * RESULTS.length;
 
 const byFacts = new Map<string, Line[]>();
 const byId = new Map<number, Line>();
-const used = new Map<string, number>();
 const lastVersion = new Map<string, number>();
 const key = (f: Facts) => `${f.innings}|${f.striker}|${f.bowler}|${f.result}`;
 
@@ -38,33 +37,25 @@ export async function loadLines() {
   for (const r of rows) if (!byId.has(r.id)) remember(r, r, r.version);
 }
 
-export const coverage = () => ({ ballTypes: FACT_SETS, ballTypesWithAiLine: byFacts.size, aiLines: [...byFacts.values()].flat().length });
-export const lineById = (id: number | null) => (id === null ? undefined : byId.get(id));
-
-/** Takes the versions in turn. NULL means there is no AI line for this ball. */
-export function nextLineId(f: Facts): number | null {
-  const lines = byFacts.get(key(f));
-  if (!lines) return null;
-  const n = used.get(key(f)) ?? 0;
-  used.set(key(f), n + 1);
-  return lines[n % lines.length]!.id;
-}
-
 const SAYS: Record<Result, RegExp> = {
   '0': /\b(no run|dot ball|scoreless)\b/, '1': /\b(single|one run)\b/, '2': /\b(two|couple|double)\b/, '3': /\bthree\b/,
   '4': /\b(four|boundary)\b/, '6': /\b(six|maximum)\b/, wide: /\bwide\b/, noball: /\bno[- ]ball\b/, bye: /(?<!leg[- ])\bbye\b/, legbye: /\bleg[- ]bye\b/,
-  bowled: /\bbowled\b/, caught: /\b(caught|catch)\b/, lbw: /\b(lbw|leg before)\b/, runout: /\brun out\b/, stumped: /\bstumped\b/,
+  bowled: /(?<!\b(ball|delivery) (?=bowled by\b))\bbowled\b(?! an? )/, caught: /\b(caught|catch)\b/, lbw: /\b(lbw|leg before)\b/, runout: /\brun out\b/, stumped: /\bstumped\b/,
 };
 const OUT = /\b(out|wicket|dismissed|dismissal|departs|gone)\b/;
-// Common things the facts do not contain, so a line that says them has made them up.
+// Cricket detail that the facts never contain and that means nothing else.
 const INVENTED =
-  /\d|\b(cover|covers|point|slips?|gully|square|deep|midwicket|mid-?(on|off|wicket)|long-?(on|off)|fine leg|third man|keeper|yorker|bouncer|full toss|spin|spinner|pace|seam|swing|crowd|fifty|hundred|century|over|overs|innings|score|scoreboard|target|chase|first|last|final|again|another|hat-?trick|partnership|today|umpires?|batsm[ae]n|driv(e|es|en|ing)|drove|flick\w*|edg(e|es|ed|ing)|pull(s|ed)?|cuts?|sweep\w*|swept|glanc\w*|hook(s|ed)?|loft\w*|throw\w*|stands|ropes?|fence|wicketkeeper|fans|leg side|down the ground|length|momentum|tally|free hit|slic(e|es|ed|ing)|carv\w*|scoop\w*|chip(s|ped)?|flight\w*|googly)\b/;
-// Cricket that cannot be true for that result. The wicketkeeper makes a stumping, never the bowler, and a four has bounced.
+  /\b(midwicket|mid-(on|off|wicket)|long-?(on|off)|fine leg|third man|gully|through (the )?covers?|leg side|off side|down the ground|yorker|bouncer|full toss|googly|spinner|in-?swing\w*|out-?swing\w*|driv(e|es|en|ing)|drove|flick\w*|sweep\w*|swept|glanc\w*|hook(s|ed)|loft\w*|crowd|fans|stadium|arena|fifty|hundred|century|innings|scoreboard|hat-?trick|partnership|free hit)\b/;
+// In these rules BAT and BOWL stand for the two surnames, so a rule can tell who is said to have done what.
+// Only what cannot be true for that result. The laws are the MCC Laws of Cricket, 2026.
+const EXTRA_CREDIT = /\bscor|for the batter|both teams|BOWL's miss\b|BOWL\b(?!')[^.!,]*\b(concedes|yields|allows|offers|gives away)\b[^.!,]*\bbye|\b(bye|awarded|added|recorded|charged|counted|taken) against BOWL\b|\bbye( is| was)?( awarded| granted| given| credited)? (to|for) BAT\b(?!'| and)|\bcredited with\b/; // 18.10, 23
 const IMPOSSIBLE: Partial<Record<Result, RegExp>> = {
-  '4': /\b(soar\w*|sky\w*|fl(y|ies|ying|ew)|air|clears)\b/, '6': /\b(rac(es?|ed|ing)|rolls?|ground)\b/,
-  bye: /\bscor|for the batter/, legbye: /\bscor|for the batter/,
-  runout: /\b(stumps|bails|direct|run out by)\b/, stumped: /\b(stumps|bails|stumped by \w+(?!['\w]))/,
+  '4': /\b(soar\w*|sail\w*|sky\w*|fl(y|ies|ying|ew)|air|clears)\b/, '6': /\b(rac(es?|ed|ing)|rolls?|ground)\b/, // 19.7
+  legbye: /BAT (steers|guides)\b/, lbw: /\b(hits|clips|nails|rattles|breaks|shatters) (the |his |BAT's )?stumps\b|\bno appeal\b/, // 23.2, 36.1, 31.1
+  runout: /\brun out by BOWL\b(?!')/, stumped: /\bstumped by BOWL\b(?!')|BOWL\b(?!')[^.!,]*\b(stumps|bails)\b/, // 38.6, 39.1
 };
+const WRONG_ROLE = /(BOWL|BAT)'s bowler\b|BOWL's (\w+ )?shot\b|\bshot from BOWL|(BAT and BOWL|BOWL and BAT) (combine|collaborate)|BAT bowls\b|BOWL bats\b|BOWL (is|gets) (out|run out|bowled|caught|stumped|lbw|dismissed)\b|\b(bowled|caught|stumped|lbw) by BAT\b(?!')/;
+const BOWLER_HITS = /BOWL (hits|smashes|slams|launches|blasts|scores)\b/;
 /** Shown to the AI as correct, and never accepted back: a copied example would be our line, not the AI's. */
 const EXAMPLES: Record<Result, string> = {
   '0': 'Jones keeps Smith honest and there is no run from it.',
@@ -95,17 +86,30 @@ function isCopy(line: string, result: Result, names: string[]) {
 
 const surname = (name: string) => name.split(' ')[1]!.toLowerCase();
 const surnames = TEAMS.flatMap((t) => t.players.map(surname));
+const firstNames = TEAMS.flatMap((t) => t.players.map((p) => p.split(' ')[0]!));
 
-/** Returns why a line cannot be used, or null if it agrees with the facts. */
+/** The line with the names replaced by what the players do, and one kind of apostrophe and dash. */
+export function withRoles(line: string, f: Facts, bat = 'BAT', bowl = 'BOWL') {
+  const swap = (text: string, name: string, role: string) => text.replace(new RegExp(`\\b(${name.split(' ')[0]} )?${name.split(' ')[1]}\\b`, 'gi'), role);
+  const text = line.replace(/’/g, "'").replace(/[‐‑–—]/g, '-').replace(/\s+/g, ' ').trim();
+  return swap(swap(text, batterName(f.innings, f.striker), bat), bowlerName(f.innings, f.bowler), bowl);
+}
+
+/**
+ * Returns the error a program can prove, or null. Null does not mean the line is true: it can still state something the
+ * ball data does not hold, which is why a person reads every sentence before it is shown.
+ */
 export function problemWith(line: string, f: Facts): string | null {
   const text = line.toLowerCase().replace(/’/g, "'").replace(/[‐‑–—]/g, '-');
   if (line.length < 15 || line.length > 160 || line.includes('\n')) return 'length';
   // Brackets and the like mean the AI is talking to itself. The words are ones it has made up.
-  if (/[^a-z ,.!?;:'-]/.test(text) || /\b(typo|correct|bowlerly|pillby|bow)\b/.test(text)) return 'not a clean line';
+  if (/[^a-z ,.!?;:'-]|,\s*,/.test(text) || /\b(typo|correct|bowlerly|pillby|bow)\b|\? no\b|\b(?!that |had )(\w+) \2\b/.test(text)) return 'not a clean line';
   if (INVENTED.test(text)) return 'invented detail';
   const named = [surname(batterName(f.innings, f.striker)), surname(bowlerName(f.innings, f.bowler))];
   const has = (n: string) => new RegExp(`\\b${n}\\b`).test(text);
   if (!named.every(has) || surnames.some((n) => !named.includes(n) && has(n))) return 'names';
+  // The AI sometimes writes a name as an ordinary word, or gives a surname to the wrong first name.
+  if (named.some((n) => new RegExp(`\\b${n}\\b`).test(line)) || firstNames.some((n) => withRoles(line, f).includes(`${n} B`))) return 'names';
   const capitals = line.match(/(?<!^|[.!?] )\b[A-Z][a-z]+/g) ?? [];
   if (capitals.some((w) => !named.includes(w.toLowerCase()))) return 'names';
   if (!SAYS[f.result].test(text)) return 'result missing';
@@ -113,7 +117,10 @@ export function problemWith(line: string, f: Facts): string | null {
   if (/\boverstep/.test(text) && f.result !== 'noball') return 'another result';
   if (OUT.test(text) && !/^(bowled|caught|lbw|runout|stumped)$/.test(f.result)) return 'false wicket';
   // Only an odd number of runs changes the strike.
-  if (IMPOSSIBLE[f.result]?.test(text) || (/^[0246]$/.test(f.result) && /\brotat/.test(text)) || /\b(keep|retain)\w* (the )?strike(?! rotating)/.test(text)) return 'impossible';
+  const roles = withRoles(text, f);
+  if (/^(bye|legbye)$/.test(f.result) && EXTRA_CREDIT.test(roles)) return 'wrong scoring';
+  if (WRONG_ROLE.test(roles) || (/^[12346]$/.test(f.result) && BOWLER_HITS.test(roles))) return 'wrong role';
+  if (IMPOSSIBLE[f.result]?.test(roles) || (/^[12346]$/.test(f.result) && /\bpast BAT\b/.test(roles)) || (/^[0246]$/.test(f.result) && /\brotat/.test(text)) || /\b(keep|retain)\w* (the )?strike(?! rotating)/.test(text)) return 'impossible';
   if (isCopy(text, f.result, named)) return 'copied example';
   return null;
 }
@@ -173,7 +180,7 @@ export async function writePair(p: Pair, model: string) {
 // The smaller free model was tried on 23 Dec and wrote clumsier, less accurate lines.
 const WRITER = 'openai/gpt-oss-120b';
 
-/** Runs until every line exists, waiting whenever Groq's free limit is reached. */
+/** How the lines in the database were made. Runs until every line exists, waiting whenever Groq's free limit is reached. */
 export async function writeLines() {
   if (!config.GROQ_API_KEY) return console.log('No GROQ_API_KEY: commentary will be templates, not AI');
   for (;;) {

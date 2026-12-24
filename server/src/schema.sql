@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS balls (
   bowled_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
   seq         int NOT NULL,
   loop        int NOT NULL,
-  line_id     int REFERENCES commentary_lines, -- NULL means a template was shown, not an AI line
+  line_id     int REFERENCES commentary_lines, -- not used any more. Kept so that an older version of the app still runs on this database
   innings     smallint NOT NULL,
   over        smallint NOT NULL,
   ball        smallint NOT NULL,
@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS balls (
   match_id    text NOT NULL REFERENCES matches,
   PRIMARY KEY (match_id, seq)
 );
+-- What was shown for the ball. It is saved with the ball, so no later change to the sentences or the code can change history.
+-- Both are NULL for balls bowled before these columns existed: those show a template.
+ALTER TABLE balls
+  ADD COLUMN IF NOT EXISTS sentence_id int REFERENCES commentary_lines, -- the AI line the words come from. NULL means a template
+  ADD COLUMN IF NOT EXISTS text text;
 
 CREATE TABLE IF NOT EXISTS predictions (
   match_id   text NOT NULL REFERENCES matches,

@@ -3,7 +3,7 @@ import { bowl, newMatch, openOver, pickResult, pointsFor, BUCKETS, type State } 
 import { config } from '../../config.ts';
 import { db, feedDb, tx, type Client } from '../../db.ts';
 import { HttpError } from '../../http.ts';
-import { nextLineId } from '../ai/lines.ts';
+import { commentaryFor } from '../ai/catalogue.ts';
 
 /** 0 to 1, fixed by the secret and the ball's position, so it cannot be guessed but tests can repeat it. */
 export const roll = (secret: string, loop: number, delivery: number) =>
@@ -34,10 +34,11 @@ export async function bowlDue(c: Client, matchId: string, manual = false): Promi
   const seq = rows[0].last_seq + 1;
   const { ball: b, next, finished, inningsOver } = bowl(state, pickResult(roll(config.MATCH_SECRET, state.loop, state.delivery)));
 
+  const { sentenceId, text } = await commentaryFor(c, matchId, seq, b);
   await c.query(
-    `INSERT INTO balls (match_id, seq, loop, innings, over, ball, striker, non_striker, bowler, result, runs, score, wickets, line_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-    [matchId, seq, b.loop, b.innings, b.over, b.ball, b.striker, b.nonStriker, b.bowler, b.result, b.runs, b.score, b.wickets, nextLineId(b)],
+    `INSERT INTO balls (match_id, seq, loop, innings, over, ball, striker, non_striker, bowler, result, runs, score, wickets, sentence_id, text)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    [matchId, seq, b.loop, b.innings, b.over, b.ball, b.striker, b.nonStriker, b.bowler, b.result, b.runs, b.score, b.wickets, sentenceId, text],
   );
   if (finished) {
     const points = BUCKETS.map((bucket) => pointsFor(bucket, finished.runs));

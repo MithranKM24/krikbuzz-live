@@ -1,4 +1,4 @@
-import { isLegal, isWicket, OVERS, TEAMS, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
+import { isBoundary, isLegal, isWicket, OVERS, TEAMS, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
 
 // What the screen shows, worked out from the balls alone. No React here, so it can be tested directly.
 
@@ -7,7 +7,7 @@ export const teamName = (innings: number) => TEAMS[innings - 1]!.name;
 
 const SHORT: Partial<Record<LiveBall['result'], string>> = { '0': '•', wide: 'wd', noball: 'nb', bye: 'b', legbye: 'lb' };
 export const badge = (b: LiveBall) => (isWicket(b.result) ? 'W' : (SHORT[b.result] ?? b.result));
-export const kind = (b: LiveBall) => (isWicket(b.result) ? 'wicket' : b.result === '4' || b.result === '6' ? 'boundary' : isLegal(b.result) ? 'run' : 'extra');
+export const kind = (b: LiveBall) => (isWicket(b.result) ? 'wicket' : isBoundary(b.result) ? 'boundary' : isLegal(b.result) ? 'run' : 'extra');
 
 /** Only the current match is shown, so an older match is dropped as soon as a new one starts. */
 export function addBalls(shown: LiveBall[], fresh: LiveBall[]): LiveBall[] {

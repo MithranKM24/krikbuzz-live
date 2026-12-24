@@ -16,8 +16,7 @@ const MAX_PER_IP = 300;
 
 async function readBalls(pool: typeof db, after: number, limit: number): Promise<string[]> {
   const { rows } = await pool.query(
-    `SELECT b.*, l.line FROM balls b LEFT JOIN commentary_lines l ON l.id = b.line_id
-     WHERE b.match_id = 'demo' AND b.seq > $1 ORDER BY b.seq LIMIT $2`,
+    `SELECT * FROM balls WHERE match_id = 'demo' AND seq > $1 ORDER BY seq LIMIT $2`,
     [after, limit],
   );
   return rows.map((b, i) => {
@@ -26,7 +25,7 @@ async function readBalls(pool: typeof db, after: number, limit: number): Promise
       type: 'ball', seq: b.seq, match: b.loop, innings: b.innings, over: b.over, ball: b.ball,
       batter: batterName(b.innings, b.striker), bowler: bowlerName(b.innings, b.bowler),
       result: b.result, runs: b.runs, score: b.score, wickets: b.wickets,
-      text: b.line ?? templateLine(b), ai: b.line !== null, at: b.bowled_at.getTime(),
+      text: b.text ?? templateLine(b), ai: b.text !== null && b.sentence_id !== null, at: b.bowled_at.getTime(),
     } satisfies LiveBall);
   });
 }

@@ -1,7 +1,7 @@
 import './setup.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bowl, bucketFor, isLegal, isWicket, newMatch, openOver, pickResult, pointsFor, type Ball, type Result, type State } from '../shared/cricket.ts';
+import { bowl, bucketFor, describe, isBoundary, isLegal, isWicket, newMatch, openOver, pickResult, pointsFor, RESULTS, runsFor, type Ball, type Result, type State } from '../shared/cricket.ts';
 import { roll } from '../server/src/modules/feed/bowl.ts';
 
 const play = (results: Result[], from: State = newMatch(1)) => results.reduce((s, r) => bowl(s, r).next, from);
@@ -15,6 +15,20 @@ test('strike changes on odd runs and at the end of an over', () => {
 test('wides and no-balls add a run but are not legal balls', () => {
   const s = play(['wide', 'noball', '4']);
   assert.deepEqual([s.score, s.ball, s.over, s.striker], [6, 1, 1, 0]);
+});
+
+test('1, 2, 3, 4 and 6 are runs off the bat: every other way to score is an extra with its own result', () => {
+  const scoring = RESULTS.filter((r) => runsFor(r) > 0);
+  const offTheBat = scoring.filter((r) => / runs?$/.test(describe(r))); // "one run", but "one bye"
+  assert.deepEqual(offTheBat, ['1', '2', '3', '4', '6']);
+  assert.deepEqual(offTheBat.map(runsFor), [1, 2, 3, 4, 6]);
+  assert.deepEqual(scoring.filter((r) => !offTheBat.includes(r)), ['wide', 'noball', 'bye', 'legbye']);
+});
+
+test('a four is a boundary: only 4 and 6 are, and a four adds four runs, is a legal ball and keeps the strike', () => {
+  assert.deepEqual(RESULTS.filter(isBoundary), ['4', '6']);
+  const { ball, next } = bowl(newMatch(1), '4');
+  assert.deepEqual([ball.runs, next.score, next.ball, next.wickets, next.striker], [4, 4, 1, 0, 0]);
 });
 
 test('a wicket brings in the next batter, and the tenth ends the innings', () => {

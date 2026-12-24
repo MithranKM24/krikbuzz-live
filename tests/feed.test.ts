@@ -16,8 +16,8 @@ before(async () => {
   await applySchema();
   await db.query(`INSERT INTO matches (id, last_seq, state, open_loop, open_innings, open_over) VALUES ('demo', $1, $2, 2, 1, 1)`, [OLD, newMatch(2)]);
   await db.query(
-    `INSERT INTO balls (match_id, seq, loop, innings, over, ball, striker, non_striker, bowler, result, runs, score, wickets)
-     SELECT 'demo', n, 1, 1, 1, 1, 0, 1, 0, '1', 1, 1, 0 FROM generate_series(1, $1::int) n`, [OLD]);
+    `INSERT INTO balls (match_id, seq, loop, innings, over, ball, striker, non_striker, bowler, result, runs, score, wickets, text)
+     SELECT 'demo', n, 1, 1, 1, 1, 0, 1, 0, '1', 1, 1, 0, 'saved words ' || n FROM generate_series(1, $1::int) n`, [OLD]);
   [a, b] = await Promise.all([startServer(), startServer()]); // two servers, one database, no Redis
 });
 after(async () => {
@@ -34,6 +34,7 @@ function watch(port: number, query: string, cutAt = Infinity) {
     if (seqs.at(-1)! >= cutAt) return;
     const ball = JSON.parse(String(m));
     assert.equal(ball.type, 'ball');
+    if (ball.seq <= OLD) assert.equal(ball.text, `saved words ${ball.seq}`);
     seqs.push(ball.seq);
     late.push(Date.now() - ball.at);
     if (ball.seq >= cutAt) ws.terminate();
@@ -95,6 +96,7 @@ test('GET /balls returns every ball after since', limit, async () => {
   const all = await get('?since=0');
   assert.ok(all.body.balls.length > OLD);
   inOrderFrom(all.body.balls.map((x: any) => x.seq), 1);
+  assert.ok(all.body.balls.slice(0, OLD).every((x: any) => x.text === `saved words ${x.seq}` && !x.ai));
   assert.equal((await get('?since=7000')).body.balls[0].seq, 7001);
   assert.deepEqual(await get('?since=99999999'), { status: 200, body: { balls: [] } });
   for (const bad of ['?since=-1', '?since=abc', '?since=1.5', '?since=']) assert.equal((await get(bad)).status, 400, bad);

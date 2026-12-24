@@ -10,6 +10,7 @@ export const env = {
   ADMIN_EMAIL: 'admin@example.com',
   ADMIN_PASSWORD: 'test-only-admin-password',
   GROQ_API_KEY: '',
+  COMMENTARY_FILE: 'none',
   BALL_MS: '20',
 };
 Object.assign(process.env, env);

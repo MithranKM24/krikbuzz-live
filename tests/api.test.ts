@@ -45,7 +45,7 @@ test('the demo match stays live even before every AI line is written', async () 
   const { matches } = (await (await fetch(`${api}/matches`)).json()) as any;
   assert.equal(matches[0].status, 'live');
   assert.ok(await bowlNow());
-  assert.equal((await db.query('SELECT line_id FROM balls')).rows[0].line_id, null); // shown as a template
+  assert.equal((await db.query('SELECT sentence_id FROM balls')).rows[0].sentence_id, null); // shown as a template
   config.GROQ_API_KEY = undefined;
   await db.query('TRUNCATE balls; DELETE FROM matches');
   await ensureDemoMatch();

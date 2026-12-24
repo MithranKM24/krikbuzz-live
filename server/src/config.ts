@@ -13,6 +13,7 @@ export const config = z
     ADMIN_EMAIL: optional(z.email().toLowerCase()),
     ADMIN_PASSWORD: optional(z.string().min(16)),
     GROQ_API_KEY: optional(z.string()),
+    COMMENTARY_FILE: optional(z.string()), // tests use their own
     BALL_MS: z.coerce.number().default(2300), // tests bowl faster
   })
   .parse(process.env);

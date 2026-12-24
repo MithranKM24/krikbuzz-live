@@ -14,7 +14,7 @@
     "start": "node server/src/index.ts",
     "typecheck": "tsc",
     "test": "node --test --test-concurrency=1 'tests/*.test.ts'",
-    "commentary:export": "node --env-file=.env scripts/commentary.ts export",
+    "commentary:build": "node --env-file=.env scripts/commentary.ts build",
     "check:release": "node --env-file-if-exists=.env scripts/commentary.ts check",
     "test:moderation": "node --env-file=.env --test tests/moderation.real.ts",
     "test:size": "node tests/size.ts",

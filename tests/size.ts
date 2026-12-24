@@ -13,9 +13,9 @@ await c.query(`INSERT INTO commentary_lines (innings, batter, bowler, result, ve
   SELECT 1, 0, 0, '0', n, repeat('x', 90), 'openai/gpt-oss-120b' FROM generate_series(1, 4070) n`);
 // In steps, as real play adds them in order.
 for (let i = 0; i < 16; i++)
-  await c.query(`INSERT INTO balls (match_id, seq, loop, line_id, innings, over, ball, striker, non_striker, bowler, runs, score, wickets, result)
+  await c.query(`INSERT INTO balls (match_id, seq, loop, sentence_id, innings, over, ball, striker, non_striker, bowler, runs, score, wickets, result, text)
     SELECT 'demo', n, n / 240, 1 + n % 4070, 1, 1 + n % 20, n % 6, n % 11, (n + 1) % 11, n % 5, n % 7, n % 200, n % 10,
-      (ARRAY['0','0','0','1','1','1','2','4','6','wide','caught'])[1 + n % 11] FROM generate_series($1::int, $1::int + 99999) n`, [i * 100_000 + 1]);
+      (ARRAY['0','0','0','1','1','1','2','4','6','wide','caught'])[1 + n % 11], repeat('x', 40 + n % 30) FROM generate_series($1::int, $1::int + 99999) n`, [i * 100_000 + 1]);
 await c.query('VACUUM ANALYZE balls');
 await c.query('CHECKPOINT');
 const { rows } = await c.query(`SELECT (SELECT count(*) FROM balls)::int AS balls, pg_relation_size('balls') AS rows, pg_indexes_size('balls') AS index,

@@ -4,7 +4,7 @@ import { TEAMS, type State } from '../../../../shared/cricket.ts';
 import { db } from '../../db.ts';
 import { HttpError } from '../../http.ts';
 import { requireAdmin } from '../auth/auth.ts';
-import { coverage } from '../ai/lines.ts';
+import { coverage } from '../ai/catalogue.ts';
 import { simulate } from '../feed/bowl.ts';
 import { history, parseSince } from '../feed/hub.ts';
 
@@ -59,7 +59,7 @@ matches.get('/:id/balls', matchExists, async (req, res) => {
 /** How much of the commentary is really AI, in the current match and across every possible ball. */
 matches.get('/:id/ai-coverage', matchExists, async (req, res) => {
   const { rows } = await db.query(
-    `SELECT count(*)::int AS balls, count(line_id)::int AS "withAiLine" FROM balls b JOIN matches m ON m.id = b.match_id
+    `SELECT count(*)::int AS balls, count(*) FILTER (WHERE sentence_id IS NOT NULL AND text IS NOT NULL)::int AS "withAiLine" FROM balls b JOIN matches m ON m.id = b.match_id
      WHERE m.id = $1 AND b.seq > m.last_seq - (m.state->>'delivery')::int`,
     [req.params.id],
   );

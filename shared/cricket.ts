@@ -16,10 +16,11 @@ export const TEAMS = [
   },
 ] as const;
 
+// '1', '2', '3', '4' and '6' are runs off the bat. A run that is not off the bat always has a result of its own: wide, noball, bye or legbye.
 export const RESULTS = ['0', '1', '2', '3', '4', '6', 'wide', 'noball', 'bye', 'legbye', 'bowled', 'caught', 'lbw', 'runout', 'stumped'] as const;
 export type Result = (typeof RESULTS)[number];
 
-const CHANCE: Record<Result, number> = {
+export const CHANCE: Record<Result, number> = {
   '0': 0.36, '1': 0.33, '2': 0.07, '3': 0.005, '4': 0.105, '6': 0.045,
   wide: 0.025, noball: 0.005, bye: 0.005, legbye: 0.01,
   bowled: 0.012, caught: 0.02, lbw: 0.004, runout: 0.003, stumped: 0.001,
@@ -27,6 +28,8 @@ const CHANCE: Record<Result, number> = {
 
 export const isWicket = (r: Result) => ['bowled', 'caught', 'lbw', 'runout', 'stumped'].includes(r);
 export const isLegal = (r: Result) => r !== 'wide' && r !== 'noball';
+/** A 4 or a 6 always means that the ball reached the boundary. This match has no all-run fours, so commentary may say "boundary". */
+export const isBoundary = (r: Result) => r === '4' || r === '6';
 export const runsFor = (r: Result) => (isWicket(r) ? 0 : /^\d$/.test(r) ? Number(r) : 1);
 
 /** Everything needed to bowl the next ball. Stored on the match row. */
