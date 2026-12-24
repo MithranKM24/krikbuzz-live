@@ -90,6 +90,10 @@ async function sendLeaderboard() {
   }
 }
 
+let turns: Promise<unknown> = Promise.resolve();
+/** One viewer in each pass of the event loop. If all replays sent together, the next ball would wait for every one of them. */
+const myTurn = () => (turns = turns.then(() => nextTurn()));
+
 /** The only place balls are sent. Waits for each page to leave, so a slow viewer never fills our memory. */
 async function pump(v: Viewer) {
   if (v.busy) return;
@@ -99,8 +103,8 @@ async function pump(v: Viewer) {
       const found = ballsFrom(v.next);
       const balls = Array.isArray(found) ? found : await found;
       v.next += balls.length;
+      if (balls.length > 1) await myTurn(); // someone who is up to date gets one ball, and never queues
       await new Promise<void>((sent) => balls.forEach((b, i) => v.ws.send(b, i === balls.length - 1 ? () => sent() : undefined)));
-      if (balls.length === PAGE) await nextTurn(); // let live viewers go first
     }
   } catch (e) {
     console.error('viewer closed:', (e as Error).message);
