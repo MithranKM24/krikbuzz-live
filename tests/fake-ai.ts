@@ -3,15 +3,19 @@
 process.env.GROQ_API_KEY = 'not-a-real-key';
 const real = globalThis.fetch;
 
-export const says = (verdict: string) => Response.json({ choices: [{ message: { content: JSON.stringify({ verdict }) } }], usage: { total_tokens: 60 } });
+export const replies = (json: unknown) => Response.json({ choices: [{ message: { content: JSON.stringify(json) } }], usage: { total_tokens: 60 } });
+export const says = (verdict: string) => replies({ verdict });
 export const ai = {
   asked: [] as { model: string; text: string }[],
-  reply: (_model: string, text: string): Response | Promise<Response> => says(/insult/.test(text) ? 'block' : 'allow'),
+  reply: (_model: string, text: string, _meanings?: unknown[]): Response | Promise<Response> => says(/insult/.test(text) ? 'block' : 'allow'),
 };
 globalThis.fetch = async (url, init) => {
   if (!String(url).startsWith('https://api.groq.com/')) return real(url, init);
   const { model, messages } = JSON.parse(String(init!.body));
-  const { message: text } = JSON.parse(messages[1].content);
+  const { message, question, meanings } = JSON.parse(messages[1].content);
+  const text = message ?? question;
   ai.asked.push({ model, text });
-  return ai.reply(model, text);
+  // Like the real fetch, it gives up when the caller's time is over.
+  const gaveUp = new Promise<never>((_, fail) => init!.signal?.addEventListener('abort', () => fail(init!.signal!.reason)));
+  return Promise.race([ai.reply(model, text, meanings), gaveUp]);
 };

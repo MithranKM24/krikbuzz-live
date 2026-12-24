@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { describe, isWicket, type LiveBall } from '../../shared/cricket.ts';
 import { Account, LoginDialog } from './Account.tsx';
+import { Ask, type Asked } from './Ask.tsx';
 import { Chat } from './Chat.tsx';
 import type { Feed, Status } from './feed.ts';
 import { Leaderboard } from './Leaderboard.tsx';
@@ -40,6 +42,7 @@ const Waiting = ({ status }: { status: Status }) => (
 
 function Match({ balls, board, chat }: Omit<Feed, 'status'>) {
   const s = scoreboard(balls);
+  const [asked, setAsked] = useState<Asked[]>([]); // the newest 20 answers
   return (
     <>
       <section className="board" aria-label="Scoreboard">
@@ -66,7 +69,7 @@ function Match({ balls, board, chat }: Omit<Feed, 'status'>) {
       <Announcer ball={s.latest} />
 
       <Predict balls={balls} />
-      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Leaderboard', <Leaderboard board={board} />], ['Chat', <Chat messages={chat} />]]} />
+      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Leaderboard', <Leaderboard board={board} />], ['Ask', <Ask asked={asked} onAnswer={(a) => setAsked((old) => [{ ...a, id: (old[0]?.id ?? 0) + 1 }, ...old].slice(0, 20))} />], ['Chat', <Chat messages={chat} />]]} />
     </>
   );
 }

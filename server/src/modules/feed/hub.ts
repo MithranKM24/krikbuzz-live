@@ -3,6 +3,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { batterName, bowlerName, templateLine, type LiveBall, type LiveMessage } from '../../../../shared/cricket.ts';
 import { db, feedDb } from '../../db.ts';
+import { visitorKey } from '../../visitor.ts';
 import { leaderboard } from '../predictions/leaderboard.ts';
 
 // Sends balls to browsers. The database is the source of truth: every server reads new balls from it, and every
@@ -155,8 +156,7 @@ export async function startHub(server: Server) {
     if (url?.pathname !== '/ws' || url.searchParams.get('matchId') !== 'demo') return void refuse('404 Not Found');
     const since = parseSince(url.searchParams.get('since'));
     if (since === null) return void refuse('400 Bad Request');
-    // The last address is the one Railway's proxy adds. Earlier ones can be faked.
-    const ip = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() || req.socket.remoteAddress || '';
+    const ip = visitorKey(req);
     if ((perIp.get(ip) ?? 0) >= MAX_PER_IP) return void refuse('429 Too Many Requests');
 
     upgrades.handleUpgrade(req, socket, head, (ws) => {

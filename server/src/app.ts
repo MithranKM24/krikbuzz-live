@@ -1,6 +1,7 @@
 import express from 'express';
 import { db } from './db.ts';
 import { HttpError, onError } from './http.ts';
+import { ask } from './modules/ask/ask.ts';
 import { auth } from './modules/auth/auth.ts';
 import { chat } from './modules/chat/chat.ts';
 import { matches } from './modules/matches/matches.ts';
@@ -8,7 +9,6 @@ import { predictions } from './modules/predictions/predictions.ts';
 
 export const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1); // Railway's proxy, so req.ip is the real visitor
 app.use(express.json({ limit: '10kb' }));
 
 app.get('/api/health', (_req, res) => void res.json({ status: 'ok' }));
@@ -17,7 +17,7 @@ app.get('/api/health/match', async (_req, res) => {
   res.status(rowCount ? 200 : 503).json({ status: rowCount ? 'ok' : 'no recent ball' });
 });
 app.use('/api/auth', auth);
-app.use('/api/matches', matches, predictions, chat);
+app.use('/api/matches', matches, predictions, chat, ask);
 app.use('/api', () => {
   throw new HttpError(404, 'Not found');
 });

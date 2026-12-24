@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { config } from '../../config.ts';
 import { db } from '../../db.ts';
 import { HttpError } from '../../http.ts';
+import { Limiter } from '../../limiter.ts';
+import { visitorKey } from '../../visitor.ts';
 import { hasBlockedWord } from '../chat/words.ts';
 
 const derive = promisify<string, Buffer, number, Buffer>(scrypt);
@@ -42,6 +44,15 @@ export const requireUser: RequestHandler = (req, res, next) => {
   next();
 };
 
+/** For pages that need no login: who it is if there is a valid login, and null for everybody else. */
+export const userIfLoggedIn = (req: Request): number | null => {
+  try {
+    return readToken(req).userId;
+  } catch {
+    return null;
+  }
+};
+
 /** The token must come from an admin login, and the account must still be an admin. */
 export const requireAdmin: RequestHandler = async (req, res, next) => {
   const { userId, role } = readToken(req);
@@ -51,13 +62,7 @@ export const requireAdmin: RequestHandler = async (req, res, next) => {
   next();
 };
 
-// shortcut: counted in this process only, move to Postgres if the app ever runs as several servers.
-const failures = new Map<string, number[]>();
-const WINDOW = 15 * 60_000;
-const recentFailures = (key: string) => (failures.get(key) ?? []).filter((t) => t > Date.now() - WINDOW);
-setInterval(() => {
-  for (const key of failures.keys()) if (!recentFailures(key).length) failures.delete(key);
-}, WINDOW).unref();
+const failures = new Limiter(5, 15 * 60_000);
 
 const email = z.email().max(200).toLowerCase();
 const password = z.string().min(6).max(128);
@@ -81,16 +86,14 @@ auth.post('/signup', async (req, res) => {
 
 auth.post('/login', async (req, res) => {
   const body = loginBody.parse(req.body);
-  const key = `${body.email}|${req.ip}`;
-  const recent = recentFailures(key);
-  if (recent.length >= 5) throw new HttpError(429, 'Too many failed logins. Try again in 15 minutes');
+  const key = `${body.email}|${visitorKey(req)}`;
   // Counted before the slow check, so parallel guesses cannot slip past the limit.
-  failures.set(key, [...recent, Date.now()]);
+  if (!failures.take(key)) throw new HttpError(429, 'Too many failed logins. Try again in 15 minutes');
   const { rows } = await db.query<User & { password_hash: string }>('SELECT * FROM users WHERE email = $1', [body.email]);
   // Unknown emails do the same work, so timing does not reveal who has an account.
   const ok = await passwordMatches(body.password, rows[0]?.password_hash ?? nobody);
   if (!ok || !rows[0]) throw new HttpError(401, 'Wrong email or password');
-  failures.delete(key);
+  failures.clear(key);
   res.json(session(rows[0]));
 });
 

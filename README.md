@@ -47,6 +47,16 @@ recent balls in memory. Those balls then show a labelled template, and `sentence
 UPDATE balls SET text = NULL WHERE sentence_id = 123;
 ```
 
+### How Ask the match works
+
+`POST /api/matches/:id/ask` with `{"question": "Who is the top scorer?"}` gives `{"answer": "..."}`. No login is needed.
+
+**The AI never gives a figure or writes an answer.** Our code reads the question, and refuses it if there is a word, name or number
+it does not know, so a condition can never be ignored in silence. When the words fit more than one meaning, `gpt-oss-120b` picks one
+of the meanings our code found. Our code then works out the figures from the stored balls and writes the answer. A clear question
+never needs the AI. When the AI cannot be asked, an unclear question gets an answer that says it is only partial.
+[DESIGN.md](DESIGN.md) lists the supported questions, the limits and the trade-offs.
+
 While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
 
 Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
@@ -99,15 +109,16 @@ posted. Nothing is ever posted unchecked.
 | Login, signup and roles | Done |
 | Match simulator, scoring, crash safety | Done |
 | Predictions: next over only, one per fan, scoring, live leaderboard | Done |
-| AI commentary | **Incomplete.** Everything works except that the sentences still wait for approval |
+| AI commentary | Done: 180 human-reviewed AI sentences, written ahead of play and reused, see above |
 | WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |
 | Fan chat, 5 messages per 10 seconds, every message checked by AI before it is posted | Done, see the limits below |
-| Ask the match, scorecard | Not started |
+| Ask the match | Done, tested with a fake AI only. Not yet checked with the real model |
+| Scorecard screen | Not started. Its calculations are done and used by Ask the match |
 
 ## Roadmap
 
-1. Ask the match, the scorecard and the rest of the AI commentary. These are mandatory.
+1. The scorecard screen. It is mandatory.
 2. Only once those are finished and stable, these good-to-haves. **Planned, not built:**
    - **G1:** two backend servers sharing the live feed through Redis Pub/Sub. Servers already read every ball from
      PostgreSQL, so Redis would only announce a new ball sooner and a lost message could not lose a ball.
@@ -119,4 +130,6 @@ posted. Nothing is ever posted unchecked.
 |---|---|---|
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web app and tests |
 | 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences ahead of play, each checked by our code before it was saved |
+| 24 Dec 2026 | Claude Code (Opus 5.6) | Ask the match, the scorecard calculations and the shared visitor limits, with their tests |
+| 24 Dec 2026 | Groq, `gpt-oss-120b` | Picks the meaning of an unclear question in Ask the match, while the app runs |
 | 23 Dec 2026 | Groq, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b` | Check chat messages for abuse while the app runs |
