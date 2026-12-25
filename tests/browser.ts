@@ -1,7 +1,7 @@
 // Does the match page work in a real browser, on a phone and on a computer, at every stage of a match and after every ball?
 // Usage: npm run test:browser [folder for pictures]. Needs Google Chrome (or CHROME=path). Runs on a database whose name ends in _test, and empties it.
 import { startServer } from './setup.ts';
-import { bowlNow, newDatabaseWith, playMatches, saveBalls } from './seeded.ts';
+import { bowlNow, newDatabaseWith, playMatches, saveBalls, type Played } from './seeded.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,8 @@ import { isDeepStrictEqual } from 'node:util';
 import express from 'express';
 import { build } from 'vite';
 import { WebSocket } from 'ws';
-import { batterName, bowlerName, type Ball } from '../shared/cricket.ts';
+import { batterName, bowl, bowlerName, newMatch, TEAMS, type Ball, type Result } from '../shared/cricket.ts';
+import { highlights } from '../shared/highlights.ts';
 import { extrasOf, maidens, oversFrom, perOver, scorecard } from '../shared/scorecard.ts';
 import { db, feedDb } from '../server/src/db.ts';
 import type { Saved } from '../web/src/saved.ts';
@@ -24,6 +25,17 @@ if (pictures) mkdirSync(pictures, { recursive: true });
 const played = playMatches('browser'); // one whole match, always the same one
 const breakAt = played.findIndex((p) => p.next.innings === 2) + 1;
 const NEVER = 3_600_000; // the match stands still until bowlNow()
+
+/** What the page must say about an innings that is over. */
+const told = (match: Played[], innings: 1 | 2) => {
+  const balls = match.map((p) => p.ball).filter((b) => b.innings === innings), card = scorecard(balls);
+  return [`${TEAMS[innings - 1]!.name} made ${card.score}/${card.wickets} in ${oversFrom(card.legal)} overs, run rate ${perOver(card.score, card.legal) ?? '–'}`, ...highlights(balls).map((h) => `${h.title}: ${h.text}`)];
+};
+const firstCard = (match: Played[]) => ['Innings summary', ...told(match, 1)];
+const finalPanel = (match: Played[]) => {
+  const lead = match.findLast((p) => p.ball.innings === 1)!.ball.score - match.at(-1)!.ball.score;
+  return ['Match over', lead < 0 ? 'Highland Hawks win' : lead ? `Coastal Kings win by ${lead} ${lead === 1 ? 'run' : 'runs'}` : 'Match tied', ...told(match, 2)];
+};
 
 /** A server with the first `count` balls of that match already bowled, and the next one due after `firstIn`. */
 async function serverAt(count: number, ballMs: number, firstIn = ballMs) {
@@ -59,14 +71,16 @@ try {
     return r.result.value;
   };
   const until = async (what: string, test: string) => { for (const end = Date.now() + 8_000; !(await js<boolean>(test)); await sleep(50)) if (Date.now() > end) throw new Error(`never happened: ${what}`); };
-  const press = async (key: string) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Tab: 9, ArrowRight: 39, ArrowLeft: 37 }[key] }); };
+  const press = async (key: string) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Tab: 9, Enter: 13, Escape: 27, ArrowRight: 39, ArrowLeft: 37 }[key], ...(key === 'Enter' && type === 'keyDown' && { text: '\r' }) }); };
   const size = (width: number, height = 812) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 600 });
   const open = async () => { await cdp('Page.navigate', { url: `http://localhost:${server!.port}/` }); await until('the match is live', `document.querySelector('.status')?.textContent === 'Live' && !!document.querySelector('[role=tab]')`); };
   const picture = async (name: string) => { if (pictures) writeFileSync(join(pictures, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { captureBeyondViewport: true })).data, 'base64')); };
   for (const d of ['Runtime', 'Log', 'Page', 'Accessibility']) await cdp(`${d}.enable`);
   const chosen = `document.querySelector('[role=tab][aria-selected=true]').textContent`;
+  /** The card of the first innings, and the panel at the end of a match. Each is null when it is not there. */
+  const summary = async () => sleep(50).then(() => js<(string[] | null)[]>(`['.summary:not(.final)', '.final'].map((s) => { const el = document.querySelector(s); return el && [...el.querySelectorAll('h2, p, dl div')].map((x) => [...x.childNodes].map((c) => c.textContent).join(': ')); })`)); // the panel comes a frame or two after the rest
 
-  // 1. Every stage, at four widths. The match stands still here.
+  // 1. Every stage, at five widths. The match stands still here.
   const stages: [name: string, balls: number, expect: RegExp][] = [
     ['first-innings', 70, /^Coastal Kings Batting now.*Highland Hawks have not batted yet\.$/s],
     ['innings-break', breakAt, /^Coastal Kings Innings over.*Innings break\. Highland Hawks need \d+ to win\.$/s],
@@ -75,9 +89,19 @@ try {
   ];
   for (const [name, balls, expect] of stages) {
     server = await serverAt(balls, NEVER);
-    for (const width of [320, 375, 768, 1200]) {
+    for (const width of [320, 375, 768, 896, 1200]) {
       await size(width);
       await open(); // in the last stage this is a page opened between two matches
+      assert.deepEqual(await summary(), [balls >= breakAt ? firstCard(played) : null, balls === played.length ? finalPanel(played) : null], name);
+      const placed = await js<Record<string, boolean>>(`(() => {
+        const all = (s) => [...document.querySelectorAll(s)], box = (x) => x.getBoundingClientRect(), hits = (x) => { const r = box(x); return x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
+        return {
+          'nothing in a summary is cut': all('.summary, .summary *').every((x) => (x.scrollWidth <= x.clientWidth + 1 || !x.clientWidth) && box(x).left >= box(x.closest('.summary')).left - 1 && box(x).right <= box(x.closest('.summary')).right + 1),
+          'the end of the match is inside the window': all('.final, .final button').every((x) => box(x).top >= 0 && box(x).bottom <= innerHeight && box(x).left >= 0 && box(x).right <= innerWidth && box(x).height >= 44),
+          'it covers no prediction, and not the score': all('.picks button').every((b) => box(b).bottom > innerHeight || hits(b)) && hits(all('.board .score')[0]),
+        };
+      })()`);
+      assert.deepEqual(Object.entries(placed).filter(([, ok]) => !ok).map(([what]) => what), [], `${name}, ${width} px`);
       // With the keyboard only: the arrow key opens the tab, and Tab goes into it.
       await js(`document.querySelector('[role=tab]').click(), document.querySelector('[role=tab]').focus()`);
       await press('ArrowRight');
@@ -104,6 +128,7 @@ try {
           await picture(`${name}-${width === 375 ? 'phone' : 'desktop'}-${value}`);
         }
       }
+      await js('sessionStorage.clear()'); // so that the next page shows the end of the match again
     }
     if (name === 'second-innings') {
       // What a screen reader is told.
@@ -115,7 +140,7 @@ try {
       assert.deepEqual(names('tab'), ['Ball by ball', 'Scorecard', 'Leaderboard', 'Ask', 'Chat']);
     }
     await server.kill();
-    console.log(`${name}: four widths, keyboard, texts and layout are right`);
+    console.log(`${name}: five widths, keyboard, texts and layout are right`);
   }
 
   // 2. Live, over the end of an innings and the end of a match: scoreboard and scorecard after every single ball.
@@ -164,13 +189,13 @@ try {
   }
 
   // 3. From one match to the next. Every change of the page is kept: how long it was there, and what it said.
-  type Seen = { at: number; empty: boolean; over: boolean; score: string; card: string };
+  type Seen = { at: number; empty: boolean; over: boolean; score: string; card: string; first: boolean; final: string };
   const record = () => js(`(() => {
     [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Scorecard').click();
     window.seen = [];
     const look = () => {
       const t = (s) => document.querySelector(s)?.textContent ?? '';
-      const now = { empty: !t('.board .figures') || !t('.innings tfoot'), over: /win|tied/.test(t('.chase')) && t('.result').startsWith('Match over'), score: t('.board .team') + ' ' + t('.board .score'), card: t('[role=tabpanel]') };
+      const now = { empty: !t('.board .figures') || !t('.innings tfoot'), over: /win|tied/.test(t('.chase')) && t('.result').startsWith('Match over'), score: t('.board .team') + ' ' + t('.board .score'), card: t('[role=tabpanel]'), first: [...document.querySelectorAll('p.sr')].some((p) => p.textContent.startsWith('Innings over')), final: t('.final') };
       const { at, ...before } = window.seen.at(-1) ?? {};
       if (JSON.stringify(now) !== JSON.stringify(before)) window.seen.push({ at: performance.now(), ...now });
     };
@@ -194,9 +219,19 @@ try {
   await open();
   await record();
   await saveBalls(played, 2_300, played.length - 1); // the last ball, and the next one after the real wait
-  await sleep(4_000);
-  console.log(`end of a match at the real speed: the finished scorecard stayed ${((await checkChange(await js('window.seen'))) / 1000).toFixed(1)} s, until the first ball of the next match`);
+  await sleep(10_500);
+  const seen = await js<Seen[]>('window.seen');
+  console.log(`end of a match at the real speed: the finished scorecard stayed ${((await checkChange(seen)) / 1000).toFixed(1)} s, until the first ball of the next match`);
   await server.kill();
+  // Its summary came with the last ball, stayed over the first balls of the next match, and went by itself. What a screen reader hears of the first innings went with its match.
+  const [shown, gone] = [seen.findIndex((s) => s.final), seen.findLastIndex((s) => s.final) + 1];
+  assert.ok(seen[shown]!.at - seen.find((s) => s.over)!.at < 100 && gone < seen.length && new Set(seen.slice(shown, gone).map((s) => s.final)).size === 1, JSON.stringify(seen.map((s) => [s.score, s.final])));
+  assert.ok(seen.every((s) => s.first === (s.card.includes('Highland Hawks Innings over') || s.card.includes('Highland Hawks Batting now'))));
+  const stayed = (seen[gone]!.at - seen[shown]!.at) / 1000;
+  assert.ok(stayed > 8.5 && stayed < 9.5, `${stayed} s`);
+  const { rows: [pace] } = await db.query('SELECT count(*)::int AS balls, max(extract(epoch FROM gap))::float AS longest FROM (SELECT loop, bowled_at - lag(bowled_at) OVER (ORDER BY seq) AS gap FROM balls WHERE seq >= $1) t WHERE loop = 2', [played.length]);
+  assert.ok(pace.balls >= 4 && pace.longest < 2.7, JSON.stringify(pace));
+  console.log(`the summary of the match stayed ${stayed.toFixed(1)} s, while ${pace.balls} balls of the next match came, at most ${pace.longest.toFixed(1)} s apart`);
 
   server = await serverAt(played.length, NEVER);
   await open();
@@ -220,6 +255,238 @@ try {
   await picture('next-match');
   await server.kill();
   console.log('refresh, then a lost connection, both between two matches: the finished scorecard stayed until the next match');
+
+  // The summaries in every other situation. Only timers of more than 8 seconds and keys heard by the whole page are counted: they belong to the panel.
+  const { identifier: counted } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    const [set, clear, add, remove] = [setTimeout, clearTimeout, addEventListener, removeEventListener];
+    window.timers = new Set(); window.keys = 0;
+    window.setTimeout = (f, ms, ...rest) => { const id = set(() => { timers.delete(id); f(...rest); }, ms); if (ms > 8_000) timers.add(id); return id; };
+    window.clearTimeout = (id) => { timers.delete(id); clear(id); };
+    window.addEventListener = (type, ...rest) => { if (type === 'keydown') keys++; add(type, ...rest); };
+    window.removeEventListener = (type, ...rest) => { if (type === 'keydown') keys--; remove(type, ...rest); };
+  }` });
+  const noFinal = (what: string) => until(what, `!document.querySelector('.final')`);
+  const loaded = async () => { await sleep(300); await until('the match is live', `document.querySelector('.status')?.textContent === 'Live' && !!document.querySelector('.board .score')`); };
+  const team = (name: string) => until(name, `document.querySelector('.board .team').textContent === '${name}'`);
+  const stopServer = async () => { const { port } = server!; await server!.kill(); await until('the page notices', `document.querySelector('.status').textContent === 'Reconnecting'`); return port; };
+  const startAgain = async (port: number) => { const had = await js<number>(connections); server = await startServer({ BALL_MS: String(NEVER), PORT: String(port) }); await until('the page is connected again', `${connections} > ${had}`); };
+  const enough = (since: number) => { const s = (Date.now() - since) / 1000; assert.ok(s > 8.5 && s < 9.8, `${s} s`); return s.toFixed(1); };
+
+  // Refreshed twice and disconnected once while it is shown, before and after the next match begins: always there, and never for longer.
+  await size(375);
+  server = await serverAt(played.length, NEVER);
+  await open();
+  let since = Date.now();
+  await sleep(50);
+  assert.deepEqual(await js('[document.activeElement.tagName, timers.size, keys]'), ['BODY', 1, 1]); // it does not take the keyboard
+  const spot = await js<{ x: number; y: number }>(`(() => { const t = [...document.querySelectorAll('[role=tab]')].at(-1); t.scrollIntoView({ block: 'start' }); const r = t.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
+  assert.equal(await js(chosen), 'Chat'); // the page beside it works
+  await cdp('Page.reload');
+  await loaded();
+  assert.deepEqual(await summary(), [firstCard(played), finalPanel(played)]);
+  await bowlNow();
+  await team('Coastal Kings');
+  assert.deepEqual(await summary(), [null, finalPanel(played)]);
+  await cdp('Page.reload');
+  await loaded();
+  assert.deepEqual([await js(`document.querySelector('.board .team').textContent`), ...await summary()], ['Coastal Kings', null, finalPanel(played)]);
+  const port1 = await stopServer();
+  assert.deepEqual(await summary(), [null, finalPanel(played)]);
+  await startAgain(port1);
+  assert.deepEqual(await summary(), [null, finalPanel(played)]);
+  await noFinal('it goes by itself');
+  const left = enough(since);
+  await cdp('Page.reload');
+  await loaded();
+  assert.deepEqual([await summary(), await js('[timers.size, keys]')], [[null, null], [0, 0]]);
+  await server.kill();
+
+  // A whole match later within its time: the new one takes its place, and the timer of the old one does not close it.
+  const matches = playMatches('browser', 3), second = matches.filter((p) => p.ball.loop === 2), two = played.length + second.length;
+  server = await serverAt(played.length, NEVER);
+  await open();
+  const firstSince = Date.now();
+  await sleep(3_000);
+  await saveBalls(matches.slice(0, two), NEVER, played.length);
+  await until('the end of the second match', `document.querySelector('.final')?.textContent.includes(${JSON.stringify(told(second, 2)[0])})`);
+  since = Date.now();
+  assert.deepEqual([await summary(), await js(`[document.querySelectorAll('.final').length, timers.size, keys]`)], [[firstCard(second), finalPanel(second)], [1, 1, 1]]);
+  await bowlNow();
+  await team('Coastal Kings');
+  await sleep(firstSince + 9_600 - Date.now());
+  assert.deepEqual(await summary(), [null, finalPanel(second)]);
+  await until('it goes by itself', `!document.querySelector('.final')`);
+  enough(since);
+  assert.deepEqual(await js('[timers.size, keys]'), [0, 0]);
+  await server.kill();
+
+  // Disconnected in the second innings: the card stays. Back only in the next match: nothing is left of the old one.
+  const away = breakAt + 60;
+  server = await serverAt(away, NEVER);
+  await open();
+  let port2 = await stopServer();
+  assert.deepEqual(await summary(), [firstCard(played), null]);
+  await saveBalls(played.slice(0, away + 20), NEVER, away);
+  await startAgain(port2);
+  await loaded();
+  assert.deepEqual(await summary(), [firstCard(played), null]);
+  port2 = await stopServer();
+  await saveBalls(matches.slice(0, played.length + 5), NEVER, away + 20);
+  await startAgain(port2);
+  await team('Coastal Kings');
+  assert.deepEqual([await summary(), await js('timers.size')], [[null, null], 0]);
+  await server.kill();
+
+  // Closed with the keyboard or with Escape, and not back after a refresh. This match is as short as one can be.
+  const byHand = (results: Result[]) => { const all: Played[] = []; for (const r of results) all.push(bowl(all.at(-1)?.next ?? newMatch(1), r)); assert.equal(all.at(-1)!.next.loop, 2); return all; };
+  const shortest = byHand([...Array<Result>(10).fill('bowled'), 'wide']);
+  await newDatabaseWith(shortest, NEVER);
+  server = await startServer({ BALL_MS: String(NEVER) });
+  await open();
+  assert.deepEqual(await summary(), [firstCard(shortest), finalPanel(shortest)]);
+  assert.equal((await summary())[1]![2], 'Highland Hawks made 1/0 in 0 overs, run rate –');
+  const { nodes: tree } = await cdp('Accessibility.getFullAXTree');
+  const has = (role: string, name: string) => tree.some((n: any) => !n.ignored && n.role?.value === role && n.name?.value === name);
+  assert.ok(has('region', 'Innings summary') && has('region', 'Match summary') && has('button', 'Close') && has('heading', 'Match over'));
+  assert.deepEqual(await js(`[...document.querySelectorAll('p.sr[aria-live=polite]')].map((p) => p.textContent.slice(0, 50)).slice(1)`), ['Innings over. Coastal Kings made 0/10 in 1.4 overs', 'Match over. Highland Hawks win. Highland Hawks mad']);
+  await js(`[...document.querySelectorAll('.picks button')].at(-1).focus()`);
+  await press('Tab');
+  assert.equal(await js('document.activeElement.textContent'), 'Close');
+  await press('Enter');
+  await noFinal('closed with the keyboard');
+  await press('Tab');
+  assert.equal(await js('document.activeElement.textContent'), 'Ball by ball'); // the keyboard goes on from the same place
+  assert.deepEqual(await js('[timers.size, keys]'), [0, 0]);
+  await cdp('Page.reload');
+  await loaded();
+  assert.deepEqual(await summary(), [firstCard(shortest), null]);
+  await js('sessionStorage.clear()');
+  await open();
+  assert.deepEqual((await summary())[1], finalPanel(shortest));
+  await press('Escape');
+  await noFinal('closed with Escape');
+  await server.kill();
+
+  // The longest texts on the smallest phone, upright and on its side: five overs with two wickets each, in both innings.
+  const longest = byHand([1, 2].flatMap(() => [...Array<Result[]>(4).fill(['1', 'bowled', 'bowled', '0', '0', '0']).flat(), '1', 'bowled', 'bowled']) as Result[]);
+  assert.ok(Math.max(...finalPanel(longest).map((t) => t.length)) > 160);
+  await newDatabaseWith(longest, NEVER);
+  server = await startServer({ BALL_MS: String(NEVER) });
+  await size(320, 568);
+  await open();
+  assert.deepEqual(await summary(), [firstCard(longest), finalPanel(longest)]);
+  const fits = `(() => {
+    const all = [...document.querySelectorAll('.summary, .summary *')], panel = document.querySelector('.final').getBoundingClientRect(), close = document.querySelector('.final button').getBoundingClientRect();
+    return [document.documentElement.scrollWidth <= innerWidth, all.every((x) => x.scrollWidth <= x.clientWidth + 1 || !x.clientWidth), panel.top >= 0 && panel.bottom <= innerHeight, close.top >= 0 && close.bottom <= innerHeight];
+  })()`;
+  assert.deepEqual(await js(fits), [true, true, true, true]);
+  if (pictures) writeFileSync(join(pictures, 'longest-320.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
+  await size(568, 320);
+  await sleep(100);
+  assert.deepEqual(await js(fits), [true, true, true, true]);
+  assert.ok(await js(`(() => { const p = document.querySelector('.final'); p.scrollTop = 9999; return p.scrollTop > 0; })()`)); // the rest can be reached
+  await server.kill();
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: counted });
+  console.log(`summaries: refreshed twice and disconnected once it still went after ${left} s. A second match end replaced the first, nothing stayed after a longer break, and Close, Escape, long texts and a screen reader work`);
+
+  // The summaries are never in the way. Someone is writing on a phone when an innings ends, and when the match ends: in the whole window,
+  // as on phones that lay the keyboard over the page, and in the 508 pixels that are left on phones that make the window smaller for it.
+  const fan = async () => {
+    const res = await fetch(`http://localhost:${server!.port}/api/auth/signup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'writes@example.com', password: 'secret1', name: 'Writes' }) });
+    await open();
+    await js(`localStorage.setItem('krikbuzz-session', ${JSON.stringify(await res.text())})`);
+    await js('sessionStorage.clear()');
+    await open();
+  };
+  const openTab = (name: string) => js(`[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === '${name}').click()`);
+  const heard = (what: string) => until(what, `[...document.querySelectorAll('p.sr')].some((p) => p.textContent.startsWith('${what}'))`);
+  const field = () => js<{ top: number; text: string; free: boolean }>(`(() => {
+    const f = document.querySelector('.tabs input'), r = f.getBoundingClientRect();
+    return { top: Math.round(r.top), text: f.value, free: document.activeElement === f && r.top >= 0 && r.bottom <= innerHeight && [r.left + 5, r.x + r.width / 2, r.right - 5].every((x) => document.elementFromPoint(x, r.y + r.height / 2) === f) };
+  })()`);
+  const moves: Record<string, number[]> = {};
+  for (const height of [844, 508]) for (const tab of ['Ask', 'Chat']) {
+    const what = `${tab}, ${height} px`;
+    const write = async (from: number) => {
+      server = await serverAt(from, NEVER);
+      await size(390, height);
+      await fan();
+      await openTab(tab);
+      await js(`(() => { const f = document.querySelector('.tabs input'); f.focus(); scrollBy(0, f.getBoundingClientRect().top - 254); })()`); // the middle of 508, or as near as the page can go
+      await cdp('Input.insertText', { text: 'Who is' });
+      const before = await field();
+      assert.deepEqual([before.text, before.free], ['Who is', true], what);
+      await bowlNow();
+      return before;
+    };
+    const before = await write(breakAt - 1);
+    await heard('Innings over');
+    await sleep(100);
+    assert.deepEqual(await field(), before, what); // not one pixel
+    await bowlNow();
+    await until('the second innings', `document.querySelector('.board .team').textContent === 'Highland Hawks'`);
+    await cdp('Input.insertText', { text: ' top?' });
+    const after = await field();
+    assert.deepEqual([after.text, after.free], ['Who is top?', true], what);
+    (moves[tab] ??= []).push(after.top - before.top);
+    await openTab('Ball by ball');
+    assert.deepEqual(await summary(), [firstCard(played), null], what);
+    await server!.kill();
+
+    const atEnd = await write(played.length - 1);
+    await heard('Match over');
+    await sleep(100);
+    assert.deepEqual(await field(), atEnd, what);
+    assert.equal(await js(`getComputedStyle(document.querySelector('.final')).visibility`), 'hidden');
+    await js('document.activeElement.blur()');
+    assert.equal(await js(`getComputedStyle(document.querySelector('.final')).visibility`), 'visible'); // it has only waited
+    await server!.kill();
+  }
+
+  // A prediction is made with a real click while the end of the last match is shown. Wherever the page is scrolled to, down and up again, the buttons are free.
+  server = await serverAt(played.length - 1, NEVER);
+  await size(390, 844);
+  await fan();
+  await bowlNow(); // the server bowls the last ball itself, and with it opens the first over of the next match
+  await heard('Match over');
+  await sleep(50);
+  const pick = (n: number) => js<{ x: number; y: number }>(`(() => { const r = document.querySelectorAll('.picks button')[${n}].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...(await pick(1)), button: 'left', clickCount: 1 });
+  await until('the prediction is made', `document.querySelectorAll('.picks button')[1].getAttribute('aria-pressed') === 'true'`);
+  assert.deepEqual((await db.query('SELECT loop, innings, over FROM predictions')).rows, [{ loop: 2, innings: 1, over: 1 }]);
+  assert.deepEqual([(await summary())[1]![0], (await summary())[1]!.length], ['Match over', 6]); // and it is still there
+  if (pictures) writeFileSync(join(pictures, 'match-over-390.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
+  const covered = await js<string[]>(`(async () => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect(), wrong = [], end = Math.round(box('.tabs').top + scrollY);
+    const down = Array.from({ length: Math.ceil(end / 40) }, (_, i) => i * 40);
+    for (const y of [...down, ...down.toReversed()]) {
+      scrollTo(0, y);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const panel = box('.final'), row = box('.picks'), mid = row.y + row.height / 2;
+      if (panel.top < 0 || panel.bottom > innerHeight) wrong.push('outside the window at ' + y);
+      if (mid > 0 && mid < innerHeight && ![...document.querySelectorAll('.picks button')].every((b) => b.contains(document.elementFromPoint(b.getBoundingClientRect().x + 20, mid)))) wrong.push('buttons covered at ' + y);
+    }
+    return wrong;
+  })()`);
+  assert.deepEqual(covered, []);
+  await server.kill();
+
+  // Whatever is kept for the panel, the page comes, removes it, and shows the end of the next match as always.
+  const right = { innings: 2, score: 1, wickets: 1, legal: 6, highlights: [], result: 'Match tied', at: 1 }, soon = Date.now() + 600_000;
+  server = await serverAt(played.length - 1, NEVER);
+  await open();
+  for (const bad of ['{oops', '5', 'null', '{}', JSON.stringify({ at: 1, until: soon }), JSON.stringify({ ...right, until: soon, highlights: 'none' }), JSON.stringify({ ...right, until: soon, highlights: [null] }), JSON.stringify({ ...right, until: soon, result: { a: 1 } })]) {
+    await js(`sessionStorage.setItem('krikbuzz-final', ${JSON.stringify(bad)})`);
+    await open();
+    assert.deepEqual([await summary(), await js(`sessionStorage.getItem('krikbuzz-final')`)], [[firstCard(played), null], null], bad);
+  }
+  await js(`sessionStorage.setItem('krikbuzz-final', '{oops')`);
+  await saveBalls(played, NEVER, played.length - 1);
+  await heard('Match over');
+  assert.deepEqual(await summary(), [firstCard(played), finalPanel(played)]);
+  await server.kill();
+  console.log(`out of the way: someone writing in Ask or Chat is not moved by a summary (by the scoreboard of the second innings: ${JSON.stringify(moves)} px), a prediction is made beside the end of the match, and damaged data never breaks the page`);
 
   // 4. Voice Ask with a simulated recogniser: no microphone, no speech service and no AI. Like a real one it starts only once,
   // and after abort() it can still send late words before it ends.

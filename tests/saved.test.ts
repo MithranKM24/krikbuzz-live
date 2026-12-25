@@ -5,17 +5,18 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, type ViteDevServer } from 'vite';
 import { batterName, bowl, bowlerName, newMatch, pickResult, type LiveBall } from '../shared/cricket.ts';
-import { load, save } from '../web/src/saved.ts';
-import { figures } from '../web/src/view.ts';
+import { load, loadFinal, save, saveFinal, type Final } from '../web/src/saved.ts';
+import { figures, summaries } from '../web/src/view.ts';
 
 // The scorecard kept for offline use. tests/browser.ts goes offline with a real browser.
 
 const KEY = 'krikbuzz-scorecard';
 let kept = new Map<string, string>(), writes = 0, broken = '';
 const refuse = (what: string) => { if (broken.includes(what)) throw new DOMException('full or blocked', 'QuotaExceededError'); };
-Object.defineProperty(globalThis, 'localStorage', { value: {
+for (const storage of ['localStorage', 'sessionStorage']) Object.defineProperty(globalThis, storage, { value: {
   getItem: (k: string) => { refuse('read'); return kept.get(k) ?? null; },
   setItem: (k: string, v: string) => { refuse('write'); writes++; kept.set(k, v); },
+  removeItem: (k: string) => { refuse('write'); kept.delete(k); },
 } });
 beforeEach(() => { kept = new Map(); writes = 0; broken = ''; });
 
@@ -111,4 +112,28 @@ test('from another version, for another match or damaged anywhere: it is not sho
   kept.set(KEY, good.replace('"version":1', '"version":2'));
   save(part.slice(0, 100)); // older, but the other one cannot be used
   assert.equal(load()!.at, part[99]!.at);
+});
+
+test('the end of a match is kept as it is, and anything else in its place is removed and never used', () => {
+  const FINAL = 'krikbuzz-final';
+  const good: Final = { ...summaries(matches('final', 1)[0]!)[1]!, until: 1_798_000_009_000 };
+  assert.equal(loadFinal(), null);
+  for (const f of [good, { ...good, until: 0 }]) { // also one that is over: it must not come back
+    saveFinal(f);
+    assert.deepEqual(loadFinal(), f);
+  }
+  const [h] = good.highlights;
+  const without = (name: string) => Object.fromEntries(Object.entries(good).filter(([k]) => k !== name));
+  const wrong: unknown[] = [null, 5, 'text', true, [], {}, [good], { until: Date.now() + 60_000, at: 1 }, ...Object.keys(good).map(without),
+    { ...good, innings: 1, result: null }, { ...good, innings: 3 }, { ...good, score: '140' }, { ...good, wickets: null }, { ...good, legal: {} }, { ...good, at: '1' }, { ...good, until: '9' }, { ...good, result: null }, { ...good, result: {} },
+    { ...good, highlights: null }, { ...good, highlights: 'abc' }, { ...good, highlights: { 0: h } }, { ...good, highlights: [null] }, { ...good, highlights: [h, 'x'] }, { ...good, highlights: [{ title: 'Top score' }] }, { ...good, highlights: [{ ...h, text: {} }] }];
+  for (const text of [...wrong.map((w) => JSON.stringify(w)), '', '{oops', JSON.stringify(good).slice(0, -20), 'undefined']) {
+    kept.set(FINAL, text);
+    assert.equal(loadFinal(), null, text);
+    assert.equal(kept.has(FINAL), false, text);
+  }
+  // Blocked storage: nothing is kept, and nothing fails.
+  kept.set(FINAL, '{oops');
+  for (broken of ['read', 'write', 'read write']) assert.equal(loadFinal(), null);
+  assert.doesNotThrow(() => saveFinal(good));
 });

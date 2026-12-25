@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { bowl, newMatch, openOver, pickResult, type LiveBall } from '../shared/cricket.ts';
-import { addBalls, badge, byOver, openFor, overs, scoreboard } from '../web/src/view.ts';
+import { addBalls, badge, byOver, openFor, overs, scoreboard, summaries } from '../web/src/view.ts';
 
 const ball = (b: Partial<LiveBall>): LiveBall => ({
   type: 'ball', seq: 1, match: 1, innings: 1, over: 1, ball: 1, batter: 'Arjun Vale', bowler: 'Eli Sharda',
@@ -49,4 +49,27 @@ test('the page offers exactly the over the server has open, after every ball of 
     state = next;
   }
   assert.ok(ends > 20); // matches that finished in the middle of an over were among them
+});
+
+test('an innings has a summary from its last ball on, and never before or in the next match: after every ball of 60 matches', () => {
+  let state = newMatch(1);
+  let shown: LiveBall[] = [];
+  let first: LiveBall | undefined; // the last ball of the first innings
+  let n = 0;
+  const results = new Set<string>();
+  while (state.loop <= 60) {
+    const { ball: b, next, inningsOver } = bowl(state, pickResult(createHash('sha256').update(`summary ${n++}`).digest().readUInt32BE(0) / 2 ** 32));
+    const now = ball({ match: b.loop, innings: b.innings, over: b.over, ball: b.ball, result: b.result, runs: b.runs, score: b.score, wickets: b.wickets, at: n });
+    shown = addBalls(shown, [now]);
+    if (b.innings === 1) first = inningsOver ? now : undefined;
+    const figures = (last: LiveBall, result: string | null) => ({ innings: last.innings, score: last.score, wickets: last.wickets, legal: (last.over - 1) * 6 + last.ball, result, at: n });
+    const [one, two] = summaries(shown).map((s) => { if (!s) return null; const { highlights, ...rest } = s; assert.equal(highlights.length, 3); return rest; });
+    const ended = b.innings === 2 && inningsOver;
+    const lead = first ? first.score - b.score : 0;
+    const result = lead < 0 ? 'Highland Hawks win' : lead ? `Coastal Kings win by ${lead} ${lead === 1 ? 'run' : 'runs'}` : 'Match tied';
+    assert.deepEqual([one, two], [first ? figures(first, null) : null, ended ? figures(now, result) : null], `match ${b.loop}, ball ${shown.length}`);
+    if (ended) results.add(result.replace(/ by .*/, ''));
+    state = next;
+  }
+  assert.deepEqual([...results].sort(), ['Coastal Kings win', 'Highland Hawks win', 'Match tied']);
 });

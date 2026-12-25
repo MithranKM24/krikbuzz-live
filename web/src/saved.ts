@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { RESULTS, type LiveBall } from '../../shared/cricket.ts';
 import type { Status } from './feed.ts';
-import { figures } from './view.ts';
+import { figures, type Ended } from './view.ts';
 
 // The newest scorecard, kept on this device for when there is no connection. One match, figures only, no balls and nothing personal.
 
@@ -38,6 +38,25 @@ export function save(balls: LiveBall[]) {
   try {
     localStorage.setItem(KEY, JSON.stringify({ version: VERSION, id: 'demo', match: last.match, at: last.at, ...figures(balls) } satisfies Saved));
   } catch { /* full or blocked: the one from before stays, with its own time */ }
+}
+
+const FINAL = 'krikbuzz-final';
+/** The end of a match, for this tab only, so that a refresh shows just the time that is left. `until` is when its panel goes away, and 0 once it is gone. */
+export type Final = Ended & { until: number };
+
+/** null when there is none. One that is damaged, or has another shape, is removed: the page must never fail because of it. */
+export function loadFinal(): Final | null {
+  try {
+    const f = JSON.parse(sessionStorage.getItem(FINAL)!);
+    if (f?.innings === 2 && numbers(f, 'score', 'wickets', 'legal', 'at', 'until') && typeof f.result === 'string'
+      && f.highlights.every((h: any) => typeof h.title === 'string' && typeof h.text === 'string')) return f;
+  } catch { /* not JSON, or no list of highlights, or storage is blocked */ }
+  try { sessionStorage.removeItem(FINAL); } catch { /* blocked */ }
+  return null;
+}
+
+export function saveFinal(f: Final) {
+  try { sessionStorage.setItem(FINAL, JSON.stringify(f)); } catch { /* full or blocked: only a refresh is different then */ }
 }
 
 /** Saves after every finished over, when the connection is lost, and when the page is left. Not after every ball. */

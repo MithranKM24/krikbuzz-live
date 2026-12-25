@@ -116,6 +116,29 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 .now { min-height: 9rem; }
 .players { color: var(--soft); }
 .now .line { font-size: 1.35rem; line-height: 1.35; text-wrap: pretty; margin: .25rem 0 .5rem; }
+
+/* the end of an innings, and of the match for a few seconds: over the page, so that nothing moves when it comes and goes */
+.summary { overflow-wrap: anywhere; border: 1px solid var(--rule); border-radius: .75rem; padding: .75rem 1rem; }
+.summary h2 { font: 600 1.35rem var(--narrow); }
+.summary div { margin-top: .25rem; }
+.summary dt { color: var(--soft); font-size: .9rem; }
+.final { position: fixed; z-index: 1; inset: auto 1rem var(--low); --low: max(1rem, env(safe-area-inset-bottom)); max-width: 34rem; max-height: calc(100dvh - 2rem); overflow: auto; margin: 0 auto; background: var(--board); color: var(--chalk); border: 2px solid var(--gold); box-shadow: 0 .5rem 2rem #0009; }
+.final h2 { line-height: 2.75rem; }
+.final strong { color: var(--gold); }
+.final dt { color: var(--chalk-soft); }
+.final button { position: absolute; top: .75rem; right: 1rem; }
+/* In one column its place is above the predictions, or below their buttons once those are high enough. Where neither has room it stays at the top. Other browsers keep it at the bottom. */
+@supports (bottom: anchor(top)) {
+  @media (width < 56rem) {
+    .predict { anchor-name: --predict; }
+    .picks { anchor-name: --picks; }
+    .final { position-anchor: --predict; top: .5rem; bottom: max(var(--low), anchor(top, 0px) + .5rem); align-self: safe end; position-try-fallbacks: --below; }
+  }
+}
+/* on a phone there is no room for it next to the keyboard, so it waits while someone is writing in Ask or Chat */
+@media (width < 56rem) { main:has(.tabs input:focus) .final { visibility: hidden; } }
+@position-try --below { position-anchor: --picks; top: max(.5rem, anchor(bottom, 0px) + .5rem); bottom: var(--low); }
+
 .source { display: inline-block; font-size: .75rem; line-height: 1.4; color: var(--soft); border: 1px solid var(--rule); border-radius: .25rem; padding: 0 .35rem; }
 
 .feed h2 { display: flex; gap: .75rem; margin-top: 1rem; padding: .4rem 0; font-size: .95rem; border-bottom: 1px solid var(--rule); }
@@ -129,6 +152,7 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
   .notice, .saved { grid-column: 1 / -1; }
   .board { grid-column: 1; grid-row: auto; }
   .now, .predict { grid-column: 1; }
+  .final { max-width: 28rem; margin-right: 0; } /* the predictions stay free */
   .tabs { grid-column: 2; grid-row: 1 / span 9; }
   .notice ~ .tabs { grid-row: 2 / span 9; }
 }
