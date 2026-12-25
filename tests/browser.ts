@@ -4,15 +4,19 @@ import { startServer } from './setup.ts';
 import { bowlNow, newDatabaseWith, playMatches, saveBalls } from './seeded.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
+import express from 'express';
+import { build } from 'vite';
 import { WebSocket } from 'ws';
 import { batterName, bowlerName, type Ball } from '../shared/cricket.ts';
-import { oversFrom, perOver, scorecard } from '../shared/scorecard.ts';
+import { extrasOf, maidens, oversFrom, perOver, scorecard } from '../shared/scorecard.ts';
 import { db, feedDb } from '../server/src/db.ts';
+import type { Saved } from '../web/src/saved.ts';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
@@ -407,6 +411,245 @@ try {
   await pressAsk();
   await shows({ text: 'who is batting', status: 'No connection. Check your network and try again.', error: true });
   console.log('voice: speech is added to the question and never sends it. Refused, silent, failed, cancelled, repeated, late and missing recognition are handled, and typing works as before');
+
+  // 5. Offline. Here that is a server that is gone, because the service worker must notice it too.
+  const network: { socket?: string; ball?: number; path?: string; worker?: boolean }[] = [];
+  ws.on('message', (m) => {
+    const { method, params: p } = JSON.parse(String(m));
+    if (method === 'Network.webSocketCreated') network.push({ socket: p.url });
+    if (method === 'Network.webSocketFrameReceived') { const b = JSON.parse(p.response.payloadData); if (b.type === 'ball') network.push({ ball: b.seq }); }
+    if (method === 'Network.responseReceived') network.push({ path: new URL(p.response.url).pathname, worker: p.response.fromServiceWorker });
+  });
+  await cdp('Network.enable');
+  const KEY = 'krikbuzz-scorecard';
+  const pageText = (s: string) => js<string>(`document.querySelector('${s}')?.textContent ?? ''`);
+  const bowlUpTo = async (count: number, have: number) => { await saveBalls(played.slice(0, count), NEVER, have); };
+  const onScreen = (n: number) => { const b = played[n - 1]!.ball; return until(`ball ${n}`, `document.querySelector('.status').textContent === 'Live' && document.querySelector('.board .score')?.textContent === '${b.score}/${b.wickets}' && document.querySelector('.board .figures span').textContent === '${b.ball === 6 ? `${b.over}.0` : `${b.over - 1}.${b.ball}`} overs'`); };
+  /** The saved scorecard against the stored balls, up to ball `seq`, which must be the last one in it. */
+  const checkSaved = async (seq: number) => {
+    const { rows } = await db.query<Ball & { at: Date }>('SELECT loop, innings, over, ball, striker, non_striker AS "nonStriker", bowler, result, runs, score, wickets, bowled_at AS at FROM balls WHERE seq <= $1 AND loop = (SELECT loop FROM balls WHERE seq = $1) ORDER BY seq', [seq]);
+    const last = rows.at(-1)!;
+    await until(`ball ${seq} is saved`, `JSON.parse(localStorage.getItem('${KEY}'))?.at === ${last.at.getTime()}`);
+    const s = await js<Saved>(`JSON.parse(localStorage.getItem('${KEY}'))`);
+    assert.deepEqual([s.version, s.id, s.match, s.finished], [1, 'demo', last.loop, seq === played.length]);
+    const plain = (card: ReturnType<typeof scorecard>) => {
+      const wicket = (b: Ball | null) => b && [b.innings, b.over, b.ball, b.striker, b.bowler, b.result, b.score, b.wickets];
+      return JSON.parse(JSON.stringify({ ...card, batting: card.batting.map((b) => ({ ...b, out: wicket(b.out) })), falls: card.falls.map(wicket) }));
+    };
+    for (const [i, shown] of s.innings.entries()) {
+      const balls = rows.filter((b) => b.innings === i + 1), card = scorecard(balls);
+      assert.deepEqual([plain(shown.card), shown.extras, shown.maidens, shown.started], [plain(card), extrasOf(balls), card.bowling.map((b) => maidens(balls, b.player)), balls.length > 0], `ball ${seq}`);
+    }
+    return s;
+  };
+  const checkOffline = async (s: Saved, online: string) => {
+    await until('the saved scorecard', `!!document.querySelector('.saved')`);
+    assert.equal(await pageText('.saved'), online.replace('Batting now', 'Not finished when saved'));
+    assert.match(await pageText('.notice'), /^Saved scorecard, not live\. Last updated on .*\d.* Any balls bowled since then are missing\. Trying to reach the match\.$/);
+    assert.equal(await js(`document.querySelector('.notice time').dateTime`), new Date(s.at).toISOString());
+    assert.deepEqual(await js(`[document.querySelector('.status').textContent, document.querySelectorAll('[role=tab], .board, .predict').length, document.documentElement.scrollWidth <= innerWidth]`), ['Reconnecting', 0, true]);
+    assert.equal(await js(`fetch('/api/matches').then(() => 'answered', () => 'failed')`), 'failed'); // nothing stands in for the server
+  };
+  const reload = async () => { await cdp('Page.reload'); await sleep(300); };
+  const serverBack = async () => { server = await startServer({ BALL_MS: String(NEVER), PORT: String(offlinePort) }); };
+
+  let n = played.findIndex((p, i) => i > breakAt + 12 && p.ball.ball === 2 && played[i - 1]!.ball.ball === 1) + 1; // in the middle of an over
+  server = await serverAt(n, NEVER);
+  const offlinePort = server.port;
+  await size(375);
+  const { identifier: counting } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.writes = 0; window.before = localStorage.getItem('${KEY}'); const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === '${KEY}') writes++; return set.call(this, k, v); }` });
+  await open();
+  await tab('Scorecard');
+  await checkSaved(n);
+  await js(`navigator.serviceWorker.ready.then((r) => new Promise((ok) => { const look = () => (r.active.state === 'activated' ? ok(true) : setTimeout(look, 20)); look(); }))`);
+  assert.deepEqual((await cdp('Page.getInstallabilityErrors')).installabilityErrors, []);
+  assert.deepEqual((await cdp('Page.getAppManifest')).errors, []);
+
+  // Within an over nothing is written. Leaving the page, going offline and losing the connection each save what is on the screen.
+  const loading = await js('writes'); // two when the first balls came in two parts
+  await bowlUpTo(n + 1, n++);
+  await onScreen(n);
+  await sleep(200);
+  assert.equal(await js('writes'), loading);
+  await open();
+  assert.equal(await js('before'), JSON.stringify(await checkSaved(n))); // saved by the page before this one
+  await tab('Scorecard');
+  await bowlUpTo(n + 1, n++);
+  await onScreen(n);
+  await sleep(200);
+  assert.equal(await js('writes'), 0);
+  await js(`dispatchEvent(new Event('offline'))`); // the browser can know it before the connection breaks
+  assert.equal(await js('writes'), 1);
+  await checkSaved(n);
+  await bowlUpTo(n + 1, n++);
+  await onScreen(n);
+  await sleep(200);
+  assert.equal(await js('writes'), 1);
+  await server.kill();
+  await until('the page notices', `document.querySelector('.status').textContent === 'Reconnecting'`);
+  let snapshot = await checkSaved(n);
+  assert.match(await pageText('.notice'), /^Connection lost\. This is the match as it was on .*\d.*\. Reconnecting, and any missed balls will be filled in\.$/);
+  assert.equal(await js(`document.querySelector('.notice time').dateTime`), new Date(snapshot.at).toISOString());
+  let online = await pageText('[role=tabpanel]');
+  assert.match(online, /Batting now/);
+  await reload();
+  await checkOffline(snapshot, online);
+  await picture('offline-saved');
+
+  // Back online after 30 more balls: the page that was opened offline loads the whole match, ball by ball.
+  await bowlUpTo(n + 30, n);
+  n += 30;
+  network.length = 0;
+  await serverBack();
+  await onScreen(n);
+  const balls = () => network.slice(network.findLastIndex((x) => x.socket)).filter((x) => x.ball).map((x) => x.ball!);
+  const from = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  assert.deepEqual(balls(), from(1, n));
+  assert.equal(await js(`document.querySelector('.saved, .notice')`), null);
+  await checkSaved(n);
+  // The page stays open, and 20 balls are bowled without it: it asks for exactly those.
+  await server.kill();
+  await until('the page notices', `document.querySelector('.status').textContent === 'Reconnecting'`);
+  await bowlUpTo(n + 20, n);
+  network.length = 0;
+  await serverBack();
+  await onScreen(n + 20);
+  assert.match(network.findLast((x) => x.socket)!.socket!, new RegExp(`since=${n}$`));
+  assert.deepEqual(balls(), from(n + 1, n += 20));
+  assert.equal(await js(`document.querySelectorAll('.feed li').length`), n); // every ball of the match, once
+  await checkSaved(n);
+
+  // The end of the match, and the first ball of the next one in its place.
+  await tab('Scorecard');
+  await bowlUpTo(played.length, n);
+  await until('the end', `document.querySelector('.result')?.textContent.startsWith('Match over')`);
+  snapshot = await checkSaved(played.length);
+  online = await pageText('[role=tabpanel]');
+  await server.kill();
+  await reload();
+  await checkOffline(snapshot, online);
+  assert.match(await pageText('.saved'), /^Match over\. .*(win|tied)/);
+  await serverBack();
+  await until('the finished match', `!!document.querySelector('.board')`);
+  await bowlNow();
+  await until('the next match', `document.querySelector('.board .team').textContent === 'Coastal Kings'`);
+  await checkSaved(played.length + 1);
+  console.log('offline: the saved scorecard is right, says that it is not live and from when it is. Back online every missed ball came once, and the next match took its place');
+
+  // While balls come: one write for each finished over, and no other.
+  await server.kill();
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: counting });
+  server = await startServer({ BALL_MS: '120', PORT: String(offlinePort) });
+  const { identifier: noting } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.wrote = []; const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === '${KEY}') wrote.push(JSON.parse(v).at); return set.call(this, k, v); }` });
+  await open();
+  await bowlNow(); // and from then on every 120 ms
+  await sleep(6_000);
+  const wrote = await js<number[]>('wrote');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: noting });
+  const { rows: timed } = await db.query<{ at: Date; ball: number; result: string }>('SELECT bowled_at AS at, ball, result FROM balls WHERE loop > 1 ORDER BY seq');
+  const overEnds = timed.filter((b, i) => b.ball === 6 && timed[i - 1]?.ball === 5).map((b) => b.at.getTime()).filter((at) => at > wrote[0]! && at <= wrote.at(-1)!);
+  // At this speed the first ball of the next over is sometimes drawn together with the last one.
+  assert.ok(overEnds.length >= 4 && wrote.length === overEnds.length + 1 && overEnds.every((at, i) => wrote[i + 1]! - at >= 0 && wrote[i + 1]! - at < 200), `written ${wrote}, overs ended ${overEnds}`);
+  await server.kill();
+  await until('the page notices', `document.querySelector('.status').textContent === 'Reconnecting'`);
+
+  // No room or no permission to save: the match goes on. Nothing saved, or damaged: the page says what to do.
+  await serverBack();
+  const { identifier: full } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }` });
+  const keptText = await js<string>(`localStorage.getItem('${KEY}')`);
+  await open();
+  await bowlNow();
+  await sleep(500);
+  assert.deepEqual(await js(`[document.querySelector('.status').textContent, localStorage.getItem('${KEY}')]`), ['Live', keptText]);
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: full });
+  await server.kill();
+  await reload(); // a page without balls, so it saves nothing
+  for (const text of [null, keptText.slice(0, -9), keptText.replace('"version":1', '"version":2'), keptText.replace('"id":"demo"', '"id":"other"')]) {
+    await js(text === null ? 'localStorage.clear()' : `localStorage.setItem('${KEY}', ${JSON.stringify(text)})`);
+    await cdp('Page.navigate', { url: `http://localhost:${offlinePort}/` });
+    await until('the empty state', `document.querySelector('.notice')?.textContent.startsWith('The match cannot be reached right now. Trying again. No scorecard is saved on this device yet: open the match once while you are online')`);
+    assert.equal(await js(`document.querySelector('.saved')`), null);
+  }
+  await picture('offline-empty');
+  // A network that takes the request and never answers: the page opens from its saved files after 5 seconds.
+  const silent = createTcpServer().listen(offlinePort);
+  await cdp('Page.navigate', { url: 'about:blank' });
+  const asked = Date.now();
+  await cdp('Page.navigate', { url: `http://localhost:${offlinePort}/` });
+  await until('the page without an answer', `!!document.querySelector('.status')`);
+  const waited = Date.now() - asked;
+  assert.ok(waited > 4_500 && waited < 7_000, `${waited} ms`);
+
+  const files = readdirSync('web/dist', { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name !== 'sw.js').map((f) => (f.name === 'index.html' ? '/' : join(f.parentPath, f.name).slice('web/dist'.length))).sort();
+  const inCaches = `(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (name) => [name, (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname).sort()]))))()`;
+  assert.deepEqual(Object.values(await js<Record<string, string[]>>(inCaches)), [files]);
+  const answered = (start: string) => network.filter((x) => x.path?.startsWith(start));
+  assert.ok(answered('/api/').length > 10 && answered('/api/').every((x) => !x.worker) && answered('/assets/').some((x) => x.worker));
+  silent.close();
+  console.log(`offline: one write an over, full or damaged storage breaks nothing, and only the ${files.length} files of the app are kept, never an answer of the API`);
+
+  // 6. Two real builds, each with one more part that loads later, and an update that fails before one that works.
+  await cdp('Page.navigate', { url: 'about:blank' });
+  const builds = ['Old', 'New'].map((name) => join(profile, name));
+  for (const outDir of builds) {
+    const name = outDir.slice(-3);
+    await build({ logLevel: 'error', build: { outDir }, plugins: [{
+      name: 'version',
+      transformIndexHtml: (html) => html.replace('Krikbuzz Live</title>', `${name}</title>`),
+      resolveId: (id) => (id === 'virtual:later' ? id : null),
+      load: (id) => (id === 'virtual:later' ? `export default '${name}'` : null),
+      transform: (code, file) => (file.endsWith('main.tsx') ? `${code}\nwindow.later = () => import('virtual:later').then((m) => m.default);` : null),
+    }] });
+  }
+  let release = builds[0]!, broken = '', refused = 0;
+  const site = express();
+  site.use((req, res, next) => { if (req.path === broken) { refused++; res.sendStatus(500); } else next(); });
+  site.get('/api/matches', (_req, res) => { res.json({ matches: [{ firstSeq: 1, lastSeq: 0 }] }); });
+  site.use((req, res, next) => express.static(release)(req, res, next));
+  let up = site.listen(0);
+  const sitePort = (up.address() as AddressInfo).port;
+  const down = async () => { up.closeAllConnections(); await new Promise((r) => up.close(r)); };
+  const back = async () => { up = site.listen(sitePort); await new Promise((r) => up.once('listening', r)); };
+  const goTo = async (version: string) => { await cdp('Page.navigate', { url: `http://localhost:${sitePort}/` }); await until(version, `document.title === '${version}' && !!window.later`); };
+  const worker = (what: string) => `navigator.serviceWorker.getRegistration().then((r) => ${what})`;
+  const oldFiles = async () => { const all = await js<Record<string, string[]>>(inCaches); return { names: Object.keys(all), first: all[firstCache] }; };
+
+  await goTo('Old');
+  await until('the first version is ready', worker(`r?.active?.state === 'activated'`));
+  const [firstCache] = await js<[string]>('caches.keys()');
+  const complete = (await oldFiles()).first!;
+  assert.equal(complete.filter((f) => f.endsWith('.js')).length, 2);
+  await js(`caches.open('someone-else').then((c) => c.put('/theirs', new Response('x')))`);
+  await js(`localStorage.setItem('${KEY}', ${JSON.stringify(keptText)})`);
+  release = builds[1]!;
+  for (broken of ['/icon-512.png', '/sw.js']) {
+    await goTo('New'); // online everybody has the new page at once
+    refused = 0;
+    await js(worker(`r.update().catch(() => {})`));
+    await until('the update has failed', worker('!r.installing && !r.waiting'));
+    assert.ok(refused > 0);
+    assert.deepEqual((await oldFiles()).first, complete);
+    await down();
+    await goTo('Old'); // and offline the whole old version
+    assert.equal(await js('later()'), 'Old');
+    await until('the saved scorecard', `!!document.querySelector('.saved table')`);
+    await back();
+  }
+  // Now it works. The old version stays complete while a page may still use it, and goes when none does.
+  broken = '';
+  await goTo('New');
+  await js(worker(`r.update().catch(() => {})`));
+  await until('the new version is complete', worker('!!r.waiting'));
+  assert.deepEqual((await oldFiles()).first, complete);
+  await cdp('Page.navigate', { url: 'about:blank' });
+  await sleep(500);
+  await goTo('New');
+  await until('only the new version is left', `caches.keys().then((names) => names.length === 2 && !names.includes('${firstCache}') && names.includes('someone-else'))`);
+  await down();
+  await goTo('New');
+  assert.equal(await js('later()'), 'New');
+  await until('the saved scorecard', `!!document.querySelector('.saved table')`);
+  console.log('updates: a failed one leaves the old version complete and working offline, and a good one replaces it without touching the caches of others');
 
   assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION|WebSocket/.test(e)), []); // the server was stopped on purpose
   console.log('no errors in the page');

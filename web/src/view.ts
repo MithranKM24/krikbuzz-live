@@ -1,5 +1,5 @@
 import { bowl, isBoundary, isLegal, isWicket, newMatch, OVERS, TEAMS, type Ball, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
-import { scorecard } from '../../shared/scorecard.ts';
+import { extrasOf, maidens, scorecard } from '../../shared/scorecard.ts';
 
 // What the screen shows, worked out from the balls alone. No React here, so it can be tested directly.
 
@@ -60,6 +60,17 @@ export function bothInnings(shown: LiveBall[]) {
     card.batting.push(...comingIn.map((player) => ({ player, runs: 0, balls: 0, fours: 0, sixes: 0, out: null })));
     return { innings, balls, card, over, target: innings === 2 ? state.target : null };
   });
+}
+
+/** Everything the scorecard shows, without the balls, so that it can be saved as well. */
+export function figures(shown: LiveBall[]) {
+  const both = bothInnings(shown);
+  const finished = both[1]!.over;
+  return {
+    finished,
+    result: finished ? scoreboard(shown).chase : null,
+    innings: both.map(({ balls, card, ...rest }) => ({ ...rest, card, started: balls.length > 0, extras: extrasOf(balls), maidens: card.bowling.map((b) => maidens(balls, b.player)) })),
+  };
 }
 
 /**

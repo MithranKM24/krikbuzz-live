@@ -6,7 +6,8 @@ import { Chat } from './Chat.tsx';
 import type { Feed, Status } from './feed.ts';
 import { Leaderboard } from './Leaderboard.tsx';
 import { Predict } from './Predict.tsx';
-import { Scorecard } from './Scorecard.tsx';
+import { load, useSaving } from './saved.ts';
+import { Figures, Scorecard } from './Scorecard.tsx';
 import { Tabs } from './Tabs.tsx';
 import { useFeed } from './useFeed.ts';
 import { badge, byOver, kind, overs, scoreboard, teamName } from './view.ts';
@@ -15,6 +16,7 @@ const STATUS: Record<Status, string> = { connecting: 'Connecting', live: 'Live',
 
 export function App() {
   const { balls, status, board, chat } = useFeed();
+  useSaving(balls, status);
   return (
     <>
       <header className="top">
@@ -24,11 +26,23 @@ export function App() {
       </header>
       <LoginDialog />
       <main>
-        {status === 'reconnecting' && (
-          <p className="notice">{balls.length ? 'Connection lost. Reconnecting, and any missed balls will be filled in.' : 'The match cannot be reached right now. Trying again.'}</p>
-        )}
-        {balls.length ? <Match balls={balls} board={board} chat={chat} /> : status !== 'reconnecting' && <Waiting status={status} />}
+        {status === 'reconnecting' && balls.length > 0 && <p className="notice">Connection lost. This is the match as it was on <When at={balls.at(-1)!.at} />. Reconnecting, and any missed balls will be filled in.</p>}
+        {balls.length ? <Match balls={balls} board={board} chat={chat} /> : status === 'reconnecting' ? <Offline /> : <Waiting status={status} />}
       </main>
+    </>
+  );
+}
+
+const When = ({ at }: { at: number }) => <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' })}</time>;
+
+/** The page was opened without a connection. */
+function Offline() {
+  const [saved] = useState(load);
+  if (!saved) return <p className="notice">The match cannot be reached right now. Trying again. No scorecard is saved on this device yet: open the match once while you are online, and it will be here offline.</p>;
+  return (
+    <>
+      <p className="notice"><strong>Saved scorecard, not live.</strong> Last updated on <When at={saved.at} />. Any balls bowled since then are missing. Trying to reach the match.</p>
+      <section className="saved" aria-label="Saved scorecard"><Figures {...saved} saved /></section>
     </>
   );
 }

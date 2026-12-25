@@ -1,24 +1,26 @@
 import { batterName, bowlerName, describe, type Ball, type LiveBall } from '../../shared/cricket.ts';
-import { extrasOf, maidens, oversFrom, perOver, strikeRate } from '../../shared/scorecard.ts';
-import { bothInnings, scoreboard, teamName } from './view.ts';
+import { oversFrom, perOver, strikeRate } from '../../shared/scorecard.ts';
+import { figures, teamName } from './view.ts';
 
-type Innings = ReturnType<typeof bothInnings>[number];
+type Shown = ReturnType<typeof figures>;
+type Innings = Shown['innings'][number];
 
-/** Newest innings first, like the ball by ball list. */
-export function Scorecard({ balls }: { balls: LiveBall[] }) {
-  const both = bothInnings(balls);
+export const Scorecard = ({ balls }: { balls: LiveBall[] }) => <Figures {...figures(balls)} />;
+
+/** Newest innings first, like the ball by ball list. `saved` is one from the past, so it must not say what happens now. */
+export function Figures({ result, innings: both, saved }: Pick<Shown, 'result' | 'innings'> & { saved?: boolean }) {
   const [first, second] = both as [Innings, Innings];
   return (
     <div>
-      {second.over && <p className="result">Match over. {scoreboard(balls).chase}.</p>}
-      {(second.balls.length ? [second, first] : both).map((i) => <Card key={i.innings} {...i} afterBreak={first.over} />)}
+      {result && <p className="result">Match over. {result}.</p>}
+      {(second.started ? [second, first] : both).map((i) => <Card key={i.innings} {...i} afterBreak={first.over} saved={saved} />)}
     </div>
   );
 }
 
-function Card({ innings, balls, card, over, target, afterBreak }: Innings & { afterBreak: boolean }) {
+function Card({ innings, started, card, extras, maidens, over, target, afterBreak, saved }: Innings & { afterBreak: boolean; saved?: boolean }) {
   const team = teamName(innings);
-  if (!balls.length) {
+  if (!started) {
     return (
       <section className="innings" aria-label={`${team} innings`}>
         <h2>{team}</h2>
@@ -26,10 +28,9 @@ function Card({ innings, balls, card, over, target, afterBreak }: Innings & { af
       </section>
     );
   }
-  const extras = extrasOf(balls);
   return (
     <section className="innings" aria-label={`${team} innings`}>
-      <h2>{team} <span>{over ? 'Innings over' : 'Batting now'}</span></h2>
+      <h2>{team} <span>{over ? 'Innings over' : saved ? 'Not finished when saved' : 'Batting now'}</span></h2>
       <table>
         <caption>Batting</caption>
         <Head names={[['Batter'], ['R', 'Runs'], ['B', 'Balls faced'], ['4s', 'Fours'], ['6s', 'Sixes'], ['SR', 'Strike rate']]} />
@@ -51,10 +52,10 @@ function Card({ innings, balls, card, over, target, afterBreak }: Innings & { af
         <caption>Bowling</caption>
         <Head names={[['Bowler'], ['O', 'Overs'], ['M', 'Maidens'], ['R', 'Runs conceded'], ['W', 'Wickets'], ['Econ', 'Economy rate']]} />
         <tbody>
-          {card.bowling.map((b) => (
+          {card.bowling.map((b, i) => (
             <tr key={b.player}>
               <th scope="row">{bowlerName(innings, b.player)}</th>
-              <td>{oversFrom(b.legal)}</td><td>{maidens(balls, b.player)}</td><td>{b.runs}</td><td className="main">{b.wickets}</td><td>{perOver(b.runs, b.legal) ?? '–'}</td>
+              <td>{oversFrom(b.legal)}</td><td>{maidens[i]}</td><td>{b.runs}</td><td className="main">{b.wickets}</td><td>{perOver(b.runs, b.legal) ?? '–'}</td>
             </tr>
           ))}
         </tbody>

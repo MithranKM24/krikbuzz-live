@@ -112,7 +112,7 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 .examples button { font-size: .9rem; font-weight: 400; white-space: normal; text-align: left; }
 .chat time { color: var(--soft); font-size: .85rem; margin-left: .5rem; }
 
-.now, .predict, .tabs { background: var(--card); border-radius: .75rem; padding: 1.25rem; }
+.now, .predict, .tabs, .saved { background: var(--card); border-radius: .75rem; padding: 1.25rem; }
 .now { min-height: 9rem; }
 .players { color: var(--soft); }
 .now .line { font-size: 1.35rem; line-height: 1.35; text-wrap: pretty; margin: .25rem 0 .5rem; }
@@ -126,7 +126,7 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 
 @media (min-width: 56rem) {
   main { grid-template-columns: minmax(20rem, 5fr) 7fr; align-items: start; }
-  .notice { grid-column: 1 / -1; }
+  .notice, .saved { grid-column: 1 / -1; }
   .board { grid-column: 1; grid-row: auto; }
   .now, .predict { grid-column: 1; }
   .tabs { grid-column: 2; grid-row: 1 / span 9; }

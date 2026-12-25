@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `f68647f` of 25 December, which has everything here except voice input ([section 12](#12-ask-the-match)).
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `f68647f` of 25 December, which has everything here except voice input ([section 12](#12-ask-the-match)) and the offline scorecard ([section 13](#offline-scorecard)).
 - **Deployed on Railway on 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -21,7 +21,8 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 | M6b Ask the match | [12](#12-ask-the-match) | Built. **The real-AI test scored 15 of 17 and did not reach its own pass mark** |
 | M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
 | Bonus: voice questions | [12](#12-ask-the-match) | Built and tested on one computer. **Not on the live link yet** |
-| G1 Two hubs with Redis, G2 AI innings summary, other bonuses | [16](#16-trade-offs-and-known-limits) | Not built |
+| Bonus: offline scorecard (PWA) | [13](#offline-scorecard) | Built and tested on one computer. **Not on the live link yet** |
+| G1 Two hubs with Redis, G2 AI innings summary, wicket notifications (bonus) | [16](#16-trade-offs-and-known-limits) | Not built |
 
 These are **our own safeguards**, which the assignment does not ask for: taking turns during replays (section 7), budgets for the free AI plan (10 and 12), the word list before the AI check (10), one shared rule for who a visitor is (14), the content security policy (14), and the check that a match is really moving, `/api/health/match`.
 
@@ -71,7 +72,7 @@ flowchart LR
 The frontend is React 19, built by Vite into `web/dist` and served by the same Node process. So there is one address, and no cross-origin setup.
 
 - `feed.ts` follows the match. `view.ts` works out what to show. Neither uses React, so both are tested directly.
-- There are screens for loading, empty and failed states, for example "Loading the leaderboard", "No messages yet" and "Connection lost. Reconnecting, and any missed balls will be filled in."
+- There are screens for loading, empty and failed states, for example "Loading the leaderboard", "No messages yet" and "Connection lost", with the time of the last ball on the screen.
 - **Accessibility basics:** the standard tab pattern with arrow keys, labels for tables and forms, and text beside every coloured badge. Only fours, sixes, wickets and the last ball of an over are announced, because a screen reader could not finish a sentence for every ball. A real screen reader has not been tried.
 - The login is kept in the browser's `localStorage`. See [section 8](#8-login-and-roles) for the risk.
 
@@ -486,6 +487,46 @@ flowchart TD
 - Byes and leg byes are not charged to the bowler, and a run out is not the bowler's wicket. Partnerships include extras.
 - The data has no fielders, so the scorecard says how a batter was out and who bowled, and names nobody else.
 
+### Offline scorecard
+
+The page can be installed as an app and opens without a connection. This is built and tested on one computer, and **not on the live link yet**. The server, the API and `feed.ts` did not change for it. There are two separate parts: a service worker keeps the files of the app, and the page itself keeps the last scorecard.
+
+**The saved scorecard** (`web/src/saved.ts`) is one entry in `localStorage`:
+
+| Field | What it is |
+|---|---|
+| `version` | Version of this format. It must be raised when the format or the players change |
+| `id`, `match` | The match id `demo`, and the number of the match |
+| `at` | When the last ball in it was bowled, by the server's clock. The page shows it as "Last updated" |
+| `finished`, `result` | Is the match over, and how did it end |
+| `innings` | The figures of both innings: batting, bowling, extras, fall of wickets, partnerships |
+
+- **It holds figures and not the history.** The only balls in it are those that took a wicket. In 2,000 simulated finished matches the figures had 4.8 kB in the middle and 8.7 kB at most, where the balls themselves had 61 kB.
+- **It is saved** after each finished over, when the connection is lost, and when the page is hidden or closed. When the page loads, the first balls count as an over. Saving took less than 0.1 ms in the middle and 1.1 ms at most, in Chrome on a Mac.
+- **So it can be several balls behind.** The page says that it is not live, shows `at`, and says that later balls are missing. An unfinished innings says "Not finished when saved" and not "Batting now".
+- **Only a newer ball replaces it.** An older tab changes nothing, and the first ball of the next match takes the place of the finished one.
+- **It is checked when it is read.** A copy with another version or another match id, or one that is too damaged to be drawn, is not shown, and the next one replaces it. When the storage is full or blocked, the match goes on and the earlier copy stays.
+
+**The service worker** (`web/sw.js`) answers only for the files on its list:
+
+| Request | What happens |
+|---|---|
+| The page, `/` | The server first. The saved page is used when there is no good answer within 5 seconds |
+| Scripts, styles, icons, manifest | The saved file, or the server when it is missing |
+| `/api` and everything else | The service worker does nothing, and the browser asks the server as usual. No answer is stored or replaced |
+| `/ws` | Never reaches it. WebSockets do not raise the event that it listens to |
+
+- **The list is made from the finished build.** A few lines in `vite.config.ts` read the build folder and write every file into `sw.js`, with a version made from the contents of all of them. More scripts or styles need no change.
+- **An update is all or nothing.** The new version loads all its files into its own cache. If one fails, it is thrown away and the old version stays complete. A complete one waits until no tab uses the old one, and then deletes only older caches whose names begin with `krikbuzz-`.
+- **Online, a reload shows the newest page,** unless the server needs more than 5 seconds. The offline copy can be one version older until all tabs of the app were closed once.
+- **It is only in the built page,** not with `npm run dev:web`.
+
+**Back online** nothing special happens: the feed of [section 6](#6-sequence-numbers-live-feed-and-replay) keeps trying. A page that stayed open asks for the balls after its last one. A page that was opened offline has none, so it loads the current match from its first ball, and that replaces the saved scorecard on the screen.
+
+**Installing** needs `manifest.webmanifest` and two icons, in `web/public`. Chrome's own check reports no problem. The page has no install button of its own, because browsers have one.
+
+[README.md](README.md#latest-results-26-december-2026) has the test results.
+
 ## 14. Errors, limits and protection
 
 | Status | Meaning |
@@ -509,6 +550,7 @@ flowchart TD
 | The AI cannot be reached | The match goes on. Chat answers 503, and unclear questions get a partial answer |
 | The commentary file is missing or damaged | Every ball shows a labelled template |
 | A ball is missing in the database | The hub does not send past the gap, and logs it |
+| The visitor has no connection | The page opens from its saved files and shows the last saved scorecard, marked as not live ([section 13](#offline-scorecard), not on the live link yet) |
 
 **Limits:**
 
@@ -589,6 +631,7 @@ flowchart LR
 | Code reads questions before the AI | No invented figures | Fair questions in unusual words are refused |
 | No chat message without an AI check | Abuse cannot slip through when the AI is down | Chat stops when the free limit is used up |
 | Limits counted in memory | No extra service | A restart forgets them, and two servers count separately |
+| A service worker keeps the app's files | The page opens offline | It stays on each visitor's device, so a fault in it could only be repaired by deploying a new one |
 
 **Known limits**
 
@@ -600,6 +643,7 @@ flowchart LR
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
 - **Voice input may send audio to a speech service outside this project**, which the browser chooses. It was tried with a real microphone in Chrome on a Mac only. Safari, Firefox, Edge and phones have not been tested.
+- **The offline scorecard** was tested in Chrome on a Mac only, also by hand. Safari, Firefox, Edge, phones and installing the app have not been tested. On a network that takes a request and never answers, the page opens after 5 seconds, and the saved scorecard can need about 17 seconds more. The 17 seconds are calculated and not measured.
 
 **What breaks first at 100,000 fans?** This is reasoning and not a measurement. The most that has been tested is 100 viewers.
 
@@ -610,4 +654,4 @@ flowchart LR
 
 The way there: keep the answers of those three requests in memory for a second, run several servers behind a load balancer, and move the limits to a shared store. Several servers already work for balls and the leaderboard, tested with two on one Mac, and predictions use the same lock. Chat needs a message between servers, which is what G1 with Redis would add.
 
-**Planned, not built:** G1, G2 (an AI summary of an innings, with figures from our code only), and the other bonuses: an offline scorecard and wicket notifications.
+**Planned, not built:** G1, G2 (an AI summary of an innings, with figures from our code only), and wicket notifications.

@@ -2,7 +2,7 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Live on Railway since 25 December 2026.** The live app runs commit `f68647f`. [Voice input](#voice-input) for Ask the match was added after that and is **not on the live link yet**.
+**Live on Railway since 25 December 2026.** The live app runs commit `f68647f`. [Voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard) were added after that and are **not on the live link yet**.
 
 | | |
 |---|---|
@@ -49,7 +49,8 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary (good to have) | Not built | |
 | **Bonus** Voice questions | **Built, not live yet** | A "Speak" button in the Ask tab. Tried with a real microphone in Chrome on a Mac only. [Voice input](#voice-input) |
-| **Bonus** Notifications, offline scorecard | Not built | |
+| **Bonus** Offline scorecard, as an installable web app (PWA) | **Built, not live yet** | Without a connection the page opens and shows the last saved scorecard, marked as not live. Tested in Chrome on a Mac only. [Offline scorecard](#offline-scorecard) |
+| **Bonus** Notifications | Not built | |
 
 **Added by us, not required:** replaying viewers take turns so they cannot delay the next ball, budgets for the free AI plan, a word list before the AI check, a check that balls are really coming, and a security header that blocks foreign scripts. [ARCHITECTURE.md](ARCHITECTURE.md) explains each.
 
@@ -158,6 +159,22 @@ pg_dump "$DATABASE_URL" > backup.sql
 - A ball comes every 2.3 to 2.5 seconds. Nobody without the secret can know the result in advance.
 - Each match is new. All balls are kept, with one number that never starts again.
 
+## Offline scorecard
+
+**Built and tested on one computer. Not on the live link yet.** After one visit with a connection, the page also opens without one and shows the last scorecard that was saved in that browser.
+
+- **It is never shown as live.** The page says "Saved scorecard, not live", gives the time of the last ball in it, and says that any balls bowled since then are missing.
+- **It can be several balls old.** The page saves after each finished over, when the connection is lost, and when you leave the page. It does not save after every ball.
+- **Only one scorecard is kept,** in the browser's `localStorage`: the figures of one match, usually about 3 kB and at most about 9 kB in simulated matches. It has no ball by ball history and nothing personal. A newer one replaces it.
+- **Nothing saved yet,** or a saved copy that is damaged or from another version of the app: the page asks you to open the match once while you are online.
+- **Back online,** the page connects again by itself, asks for the missed balls and shows the live match.
+- **Predictions, chat and Ask need a connection.** When the page is opened offline they are not shown.
+- **You can install it as an app** from the menu of a browser that supports this. The app has a manifest and icons, and Chrome's own check finds nothing missing. Installing it by hand has not been tried.
+
+**To try it on your computer:** run the built page with `npm run build` and `npm run dev`, open <http://localhost:3000>, and wait until the match is live. In Chrome's developer tools choose Application, then Service workers, tick "Offline" and reload. Turning off Wi-Fi changes nothing for a local address.
+
+**Not tested:** Safari, Firefox, Edge, iPhone and Android. [WebKit's documentation](https://webkit.org/tracking-prevention/) says that Safari can delete saved data after 7 days of use without a visit to the site, and that an app on the home screen has its own storage. [ARCHITECTURE.md](ARCHITECTURE.md#offline-scorecard) explains how it works.
+
 ## API
 
 The address is `http://localhost:3000` on your computer. Requests and answers are JSON. "Login" means the header `Authorization: Bearer <token>`: "Fan" is any account, "Admin" only the admin. Errors look like `{"error": "..."}`.
@@ -213,7 +230,7 @@ node -e "new WebSocket('ws://localhost:3000/ws?matchId=demo&since=0').onmessage 
 ```bash
 npm test                # all automatic tests, about two minutes. Run "npm run build" first
 npm run typecheck
-npm run test:browser    # the match page in a real Chrome, less than a minute
+npm run test:browser    # the match page in a real Chrome, about a minute
 npm run test:load       # 50 live viewers while 50 others replay 1.24 million balls, about 11 minutes
 npm run test:size       # disk space for 1.6 million balls
 npm run test:moderation # asks the real chat models about 20 messages. Needs GROQ_API_KEY
@@ -224,16 +241,25 @@ npm run check:release   # is the commentary complete, and saved from the AI? Nee
 
 ### Latest results, 26 December 2026
 
-On one Mac, with Node 24.20 and PostgreSQL 17.11, after voice input was added.
+On one Mac, with Node 24.20 and PostgreSQL 17.11, after voice input and the offline scorecard were added.
 
 | Check | Result |
 |---|---|
-| All tests of `npm test`, run in parts at the same time, each with its own database | **113 of 113 passed** |
+| All tests of `npm test`, run in parts at the same time, each with its own database | **118 of 118 passed** |
 | `npm run typecheck`, `npm run build` | Passed |
-| `npm run test:browser` | Passed: 4 stages of a match at 4 widths, live balls, the change to the next match, and voice input with a simulated recogniser |
+| `npm run test:browser` | Passed: 4 stages of a match at 4 widths, live balls, the change to the next match, voice input with a simulated recogniser, the offline scorecard, and updates of the app |
 | Voice input by hand, with a real microphone in Chrome on a Mac | Worked: "Who is" was typed, "the top scorer" was spoken, and the box had both |
+| Offline scorecard by hand, on the local version in Chrome on a Mac, with "Offline" in the developer tools | Worked: after a reload the saved scorecard and its "not live" notice were there, and back online the match went on |
 
-The 113 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, and every figure of 300 whole matches.
+**What the browser test does offline:** it stops the server and reloads the page.
+
+- The saved figures equal the balls in the database, and the page shows the same scorecard as it did online, with the right time.
+- When the server is back, the page asks for exactly the balls it missed, and each one comes once.
+- The next match replaces the saved one. Full storage and damaged data break nothing.
+- Only the 6 files of the app are in the cache, and no answer of the API comes from the service worker.
+- An update that fails leaves the old version complete and working offline. One that works replaces it.
+
+The 118 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, every figure of 300 whole matches, and the saved scorecard after every ball of 5 matches.
 
 ### Load test
 
@@ -352,7 +378,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
 | 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
-| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, and voice input for Ask the match |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, and the offline scorecard |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
@@ -367,6 +393,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
 - **Chat messages and unclear questions are sent to Groq.**
 - **Voice input may send your voice to an outside speech service,** which the browser chooses. It is [tested in Chrome on a Mac only](#voice-input) and is not on the live link yet.
+- **The offline scorecard can be several balls old,** and is only there after one visit with a connection. It is [tested in Chrome on a Mac only](#offline-scorecard) and is not on the live link yet.
 
 [ARCHITECTURE.md](ARCHITECTURE.md#16-trade-offs-and-known-limits) has the reasons, and what would break first with 100,000 fans.
 
