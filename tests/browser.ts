@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { WebSocket } from 'ws';
 import { batterName, bowlerName, type Ball } from '../shared/cricket.ts';
 import { oversFrom, perOver, scorecard } from '../shared/scorecard.ts';
@@ -215,6 +216,197 @@ try {
   await picture('next-match');
   await server.kill();
   console.log('refresh, then a lost connection, both between two matches: the finished scorecard stayed until the next match');
+
+  // 4. Voice Ask with a simulated recogniser: no microphone, no speech service and no AI. Like a real one it starts only once,
+  // and after abort() it can still send late words before it ends.
+  const SPEECH = `window.sessions = []; window.most = 0; window.SpeechRecognition = undefined; window.webkitSpeechRecognition = class {
+    constructor() { sessions.push(this); }
+    start() { if (window.broken) throw new Error('broken'); this.on = true; most = Math.max(most, sessions.filter((s) => s.on).length); }
+    abort() { if (this.aborted) return; this.aborted = true; setTimeout(() => { this.hear('late words'); this.fail('aborted'); this.end(); }, 50); }
+    hear(transcript, isFinal = true) { this.onresult?.({ results: [Object.assign([{ transcript }], { isFinal })] }); }
+    fail(error) { this.onerror?.({ error }); }
+    end() { this.on = false; this.onend?.(); }
+  }`;
+  const LATE = 150; // by now everything that comes after abort() has come
+  const READY = 'Every figure is worked out from the stored balls of this match.';
+  const tab = (name: string) => js(`[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === '${name}').click()`);
+  const openAsk = async (source: string) => {
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source });
+    await open();
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    await tab('Ask');
+  };
+  type AskTab = { button?: string; text: string; status: string; error: boolean; requests: number; answers: string[] };
+  const shows = async (wanted: Partial<AskTab>) => {
+    for (const end = Date.now() + 8_000; ; await sleep(30)) {
+      const now = await js<AskTab>(`(() => { const q = (s) => document.querySelector(s), status = q('.ask [role=status]'); return {
+        button: q('.voice button')?.textContent, text: q('.ask input').value, status: status.textContent, error: status.className === 'error',
+        requests: performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/ask')).length, answers: [...document.querySelectorAll('.ask ol li')].map((li) => li.textContent) }; })()`);
+      const found = Object.fromEntries(Object.keys(wanted).map((k) => [k, now[k as keyof AskTab]]));
+      if (isDeepStrictEqual(found, wanted)) return;
+      if (Date.now() > end) assert.deepEqual(found, wanted);
+    }
+  };
+  const speak = () => js(`document.querySelector('.voice button').click()`);
+  const recogniser = (...does: string[]) => js(`{ const s = sessions.at(-1); ${does.map((d) => `s.${d};`).join(' ')} }`);
+  const type = async (text: string) => { await js(`{ const i = document.querySelector('.ask input'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }`); await cdp('Input.insertText', { text }); };
+  const pressAsk = () => js(`document.querySelector('.ask form button').click()`);
+
+  server = await serverAt(70, NEVER);
+  await size(320);
+  await openAsk(SPEECH);
+  await shows({ button: '🎤 Speak', text: '', status: READY, requests: 0 });
+  assert.ok(await js(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.voice button').getBoundingClientRect().height >= 44`), 'the button fits on a small phone');
+  const speakButton = (await cdp('Accessibility.getFullAXTree')).nodes.find((n: any) => n.role?.value === 'button' && n.name?.value === 'Speak');
+  assert.match(speakButton.description.value, /may send your voice to an outside speech service/);
+
+  await speak();
+  await shows({ button: 'Cancel', status: 'Listening. If your browser asks, allow the microphone.' });
+  await picture('voice-listening');
+  await recogniser(`hear(' who is the top scorer ')`, 'end()');
+  await shows({ button: '🎤 Speak', text: 'who is the top scorer', status: 'Check your question, then press Ask.', requests: 0, answers: [] }); // filled in, not sent
+  assert.equal(await js(`document.activeElement.getAttribute('aria-label')`), 'Your question about this match');
+  await type(' in the first innings');
+  await shows({ text: 'who is the top scorer in the first innings', requests: 0 });
+  await pressAsk();
+  await until('the answer', `document.querySelectorAll('.ask ol li').length === 1`);
+  assert.match(await js(`document.querySelector('.ask ol li').textContent`), /^who is the top scorer in the first inningsMost runs in Coastal Kings' innings: /);
+  await shows({ text: '', status: READY, requests: 1 });
+  await speak();
+  await recogniser(`hear('${'a'.repeat(300)}')`, 'end()');
+  await shows({ text: 'a'.repeat(200) }); // as much as can be typed
+  await openAsk(SPEECH);
+
+  const blocked = 'Your browser blocked the microphone or speech recognition. Allow it in the settings, or type your question.';
+  const nothing = 'No words were heard. Try again, or type your question.';
+  const failed = 'Speech did not work this time. Try again, or type your question.';
+  for (const [does, status] of [[`fail('not-allowed')`, blocked], [`fail('service-not-allowed')`, blocked], [`fail('audio-capture')`, 'No microphone was found. Type your question instead.'], [`fail('no-speech')`, nothing], [`hear(' ')`, nothing], ['on', nothing], [`fail('network')`, failed]] as const) {
+    await speak();
+    await shows({ button: 'Cancel', error: false }); // the last message is gone
+    await recogniser(does, 'end()');
+    await shows({ button: '🎤 Speak', text: '', status, error: true, requests: 0 });
+  }
+  await js('window.broken = true');
+  await speak();
+  await shows({ button: '🎤 Speak', status: failed, error: true });
+  await js('window.broken = false');
+
+  await type('who is batting');
+  await speak();
+  await speak(); // it says "Cancel" now
+  await sleep(LATE);
+  await shows({ button: '🎤 Speak', text: 'who is batting', status: READY, error: false });
+  const made = await js<number>('sessions.length');
+  await js(`for (let i = 0; i < 6; i++) document.querySelector('.voice button').click()`);
+  await sleep(LATE);
+  assert.equal(await js('sessions.length'), made + 1);
+  await speak();
+  await tab('Chat');
+  await sleep(LATE);
+  await tab('Ask');
+  await shows({ button: '🎤 Speak', text: '', status: READY });
+  await type('what is the score');
+  await speak();
+  await pressAsk();
+  await until('the answer', `document.querySelectorAll('.ask ol li').length === 1`);
+  await sleep(LATE);
+  await shows({ button: '🎤 Speak', text: '', status: READY, requests: 1 });
+  assert.deepEqual(await js(`[sessions.length, most, sessions.filter((s) => s.on).length]`), [made + 3, 1, 0]);
+
+  // The steps of a real person, key by key: type "Who is", press Speak, say "the top scorer".
+  const write = async (text: string) => { await js(`document.querySelector('.ask input').select()`); await cdp('Input.insertText', { text }); };
+  await openAsk(SPEECH);
+  await js(`document.querySelector('.ask input').focus()`);
+  for (const key of 'Who is') for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, ...(type === 'keyDown' && { text: key }) });
+  await speak();
+  await recogniser(`hear('the top', false)`); // not final yet, so not used
+  await sleep(LATE);
+  await shows({ button: 'Cancel', text: 'Who is' });
+  await recogniser(`hear('the top scorer')`);
+  await shows({ button: 'Cancel', text: 'Who is the top scorer' });
+  await recogniser(`hear('the top scorer')`, 'end()');
+  await shows({ button: '🎤 Speak', text: 'Who is the top scorer', status: 'Check your question, then press Ask.', requests: 0 });
+  // The question is changed while the browser goes on, first before the final words and then after them.
+  await write('Who is');
+  await speak();
+  await recogniser(`hear('the top', false)`);
+  await write('Who was');
+  await recogniser(`hear('the top scorer')`, 'end()');
+  await shows({ button: '🎤 Speak', text: 'Who was the top scorer', requests: 0 });
+  await speak();
+  await recogniser(`hear('in the first')`);
+  await shows({ button: 'Cancel', text: 'Who was the top scorer in the first' });
+  await write('Who was the top scorer in the second innings');
+  await recogniser(`hear('in the first innings')`, 'end()');
+  await shows({ button: '🎤 Speak', text: 'Who was the top scorer in the second innings', status: 'Check your question, then press Ask.', requests: 0, answers: [] });
+
+  // A session that is over changes nothing any more, however late the browser reports. First one whose start failed.
+  const LISTENING = { button: 'Cancel', text: '', status: 'Listening. If your browser asks, allow the microphone.', error: false };
+  const late = async (which: number) => { await js(`{ const s = sessions.at(${which}); s.hear('old words'); s.fail('not-allowed'); s.end(); }`); await sleep(LATE); };
+  await openAsk(SPEECH);
+  await js('window.broken = true');
+  await speak();
+  await js('window.broken = false');
+  await late(-1);
+  await shows({ button: '🎤 Speak', text: '', status: failed, error: true });
+  await speak();
+  await late(-2);
+  await shows(LISTENING);
+  // Then a cancelled one: no new session before it has ended, and nothing happens when it says so twice.
+  await js(`for (let i = 0; i < 2; i++) document.querySelector('.voice button').click()`);
+  await shows({ button: '🎤 Speak', status: READY });
+  assert.equal(await js('sessions.length'), 2);
+  await speak();
+  await late(-2);
+  await shows(LISTENING);
+  // Then one that was stopped by opening another tab, for a person who comes back and presses Speak at once.
+  await js(`(async () => {
+    for (const name of ['Chat', 'Ask']) { [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === name).click(); await new Promise((r) => setTimeout(r)); }
+    document.querySelector('.voice button').click();
+  })()`);
+  assert.deepEqual(await js('[sessions.length, sessions.at(-1).aborted]'), [3, true]);
+  await sleep(LATE);
+  await shows({ button: '🎤 Speak', text: '', status: READY });
+  await speak();
+  await late(-2);
+  await shows(LISTENING);
+
+  // Speech is added to what was typed while listening or before, once, also when the browser reports the same words again.
+  await type('  who is ');
+  await recogniser(`hear('the top')`);
+  await shows({ button: 'Cancel', text: 'who is the top' });
+  await recogniser(`hear(' the top scorer ')`, 'end()');
+  await shows({ button: '🎤 Speak', text: 'who is the top scorer', status: 'Check your question, then press Ask.' });
+  await type(' in the ');
+  await speak();
+  await recogniser(`hear('first innings')`, 'end()');
+  await shows({ text: 'who is the top scorer in the first innings', requests: 0, answers: [] });
+  await pressAsk();
+  await until('the answer', `document.querySelector('.ask ol li')?.textContent.startsWith("who is the top scorer in the first inningsMost runs in Coastal Kings' innings: ")`);
+  await shows({ text: '', requests: 1 });
+  await type('a'.repeat(195));
+  await speak();
+  await recogniser(`hear('bcd efg')`, 'end()');
+  await shows({ text: `${'a'.repeat(195)} bcd`, requests: 1 }); // 200 at most
+  await speak();
+  await recogniser(`fail('network')`, 'end()');
+  await shows({ text: `${'a'.repeat(195)} bcd`, status: failed, error: true });
+  assert.deepEqual(await js('[most, sessions.filter((s) => s.on).length]'), [1, 0]);
+
+  // Typing works as before, also where the browser has no speech recognition.
+  await openAsk('delete window.SpeechRecognition; delete window.webkitSpeechRecognition');
+  await shows({ button: undefined, status: READY });
+  assert.equal(await js(`document.querySelector('.voice')`), null);
+  await type('who is the top scorer');
+  await pressAsk();
+  await until('the answer', `document.querySelector('.ask ol li')?.textContent.startsWith('who is the top scorerMost runs in ')`);
+  await js(`document.querySelector('.examples button').click()`);
+  await until('the answer to an example', `document.querySelector('.ask ol li').textContent.startsWith('What is the score?Coastal Kings are ')`);
+  await server.kill();
+  await type('who is batting');
+  await pressAsk();
+  await shows({ text: 'who is batting', status: 'No connection. Check your network and try again.', error: true });
+  console.log('voice: speech is added to the question and never sends it. Refused, silent, failed, cancelled, repeated, late and missing recognition are handled, and typing works as before');
 
   assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION|WebSocket/.test(e)), []); // the server was stopped on purpose
   console.log('no errors in the page');

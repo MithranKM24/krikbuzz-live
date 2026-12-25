@@ -2,7 +2,7 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Live on Railway since 25 December 2026.** The live app runs commit `f68647f`, and no code has changed since.
+**Live on Railway since 25 December 2026.** The live app runs commit `f68647f`. [Voice input](#voice-input) for Ask the match was added after that and is **not on the live link yet**.
 
 | | |
 |---|---|
@@ -48,7 +48,8 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary (good to have) | Not built | |
-| **Bonus** Notifications, offline scorecard, voice questions | Not built | |
+| **Bonus** Voice questions | **Built, not live yet** | A "Speak" button in the Ask tab. Tried with a real microphone in Chrome on a Mac only. [Voice input](#voice-input) |
+| **Bonus** Notifications, offline scorecard | Not built | |
 
 **Added by us, not required:** replaying viewers take turns so they cannot delay the next ball, budgets for the free AI plan, a word list before the AI check, a check that balls are really coming, and a security header that blocks foreign scripts. [ARCHITECTURE.md](ARCHITECTURE.md) explains each.
 
@@ -221,15 +222,16 @@ npm run check:release   # is the commentary complete, and saved from the AI? Nee
 
 `npm test`, `test:browser`, `test:load` and `test:size` **empty their database**. They use `krikbuzz_test` from `npm run db`, or the one in `TEST_DATABASE_URL`, and refuse any name that does not end in `_test`. They use a fake AI, or none.
 
-### Latest results, 25 December 2026
+### Latest results, 26 December 2026
 
-On one Mac, with Node 24.20 and PostgreSQL 17.11. The tests, types and build were checked with the signup limit of 100 an hour in place.
+On one Mac, with Node 24.20 and PostgreSQL 17.11, after voice input was added.
 
 | Check | Result |
 |---|---|
-| All tests of `npm test`, run in two parts at the same time, each with its own database | **113 of 113 passed**, 65 seconds |
+| All tests of `npm test`, run in parts at the same time, each with its own database | **113 of 113 passed** |
 | `npm run typecheck`, `npm run build` | Passed |
-| `npm run test:browser`, at commit `f143373`. The web page has not changed since | Passed: 4 stages of a match at 4 widths, live balls, and the change to the next match |
+| `npm run test:browser` | Passed: 4 stages of a match at 4 widths, live balls, the change to the next match, and voice input with a simulated recogniser |
+| Voice input by hand, with a real microphone in Chrome on a Mac | Worked: "Who is" was typed, "the top scorer" was spoken, and the box had both |
 
 The 113 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, and every figure of 300 whole matches.
 
@@ -301,6 +303,15 @@ Every group had to reach its mark, so the test was **not passed**. The AI answer
 
 **One real question came later,** on 25 December in a local check: "How are the Hawks doing?" The AI picked the right meaning, and our code's figures matched the database. One question is not a second test, so the result stays 15 of 17.
 
+### Voice input
+
+**Built and tested on one computer. Not on the live link yet.** When the browser has speech recognition, the Ask tab shows a "Speak" button.
+
+- **Speaking never sends a question.** The words are added to the question box as text. You read them, change them if needed, and press Ask yourself.
+- **The browser turns speech into text, and may send your voice to an outside speech service.** Chrome normally does. The page says this beside the button. Our app does not receive, record or store audio.
+- **Tried with a real microphone in Chrome on a Mac only.** Safari, Firefox, Edge and phones have not been tested. Without speech recognition there is no button, and typing works as before.
+- **A misheard player name can be refused,** because Ask the match must know every word.
+
 ## Project Ownership and Development Contribution
 
 **Project Lead and Primary Developer: Mithran K M**
@@ -341,7 +352,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
 | 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
-| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, and voice input for Ask the match |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
@@ -355,6 +366,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **There is no email check and no password reset,** and reading data has no limit.
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
 - **Chat messages and unclear questions are sent to Groq.**
+- **Voice input may send your voice to an outside speech service,** which the browser chooses. It is [tested in Chrome on a Mac only](#voice-input) and is not on the live link yet.
 
 [ARCHITECTURE.md](ARCHITECTURE.md#16-trade-offs-and-known-limits) has the reasons, and what would break first with 100,000 fans.
 

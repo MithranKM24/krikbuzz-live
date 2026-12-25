@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 25 December 2026, commit `f68647f`.
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `f68647f` of 25 December, which has everything here except voice input ([section 12](#12-ask-the-match)).
 - **Deployed on Railway on 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -20,7 +20,8 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 | M6a AI commentary | [11](#11-ai-commentary) | **Implemented with limitations:** Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
 | M6b Ask the match | [12](#12-ask-the-match) | Built. **The real-AI test scored 15 of 17 and did not reach its own pass mark** |
 | M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
-| G1 Two hubs with Redis, G2 AI innings summary, bonuses | [16](#16-trade-offs-and-known-limits) | Not built |
+| Bonus: voice questions | [12](#12-ask-the-match) | Built and tested on one computer. **Not on the live link yet** |
+| G1 Two hubs with Redis, G2 AI innings summary, other bonuses | [16](#16-trade-offs-and-known-limits) | Not built |
 
 These are **our own safeguards**, which the assignment does not ask for: taking turns during replays (section 7), budgets for the free AI plan (10 and 12), the word list before the AI check (10), one shared rule for who a visitor is (14), the content security policy (14), and the check that a match is really moving, `/api/health/match`.
 
@@ -465,6 +466,13 @@ flowchart TD
 
 **Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** One later question to the real AI, "How are the Hawks doing?" on 25 December, got the right meaning. That is not a second test. Seventeen questions are also too few to say how often it goes wrong.
 
+**Voice input** is only another way to fill the question box, in `web/src/Ask.tsx`. The server and the API did not change for it. It is built and tested on one computer, and **not on the live link yet**.
+
+- The browser's own speech recognition turns speech into text. It may send the audio to an outside speech service, and the page says so. Our server never receives audio.
+- The final words are added to what is in the box, up to 200 characters. The person can change the text, and only pressing Ask sends it.
+- There is one listening session at a time. A browser can report late, so a session checks that it is still the current one before it changes the page. Cancel, sending a question and switching to another part of the page, such as Chat, stop it.
+- When the browser has no speech recognition, the button is not shown.
+
 [DESIGN.md](DESIGN.md) has every question type, the exact limits and the full test table.
 
 ## 13. Scorecard
@@ -591,6 +599,7 @@ flowchart LR
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
+- **Voice input may send audio to a speech service outside this project**, which the browser chooses. It was tried with a real microphone in Chrome on a Mac only. Safari, Firefox, Edge and phones have not been tested.
 
 **What breaks first at 100,000 fans?** This is reasoning and not a measurement. The most that has been tested is 100 viewers.
 
@@ -601,4 +610,4 @@ flowchart LR
 
 The way there: keep the answers of those three requests in memory for a second, run several servers behind a load balancer, and move the limits to a shared store. Several servers already work for balls and the leaderboard, tested with two on one Mac, and predictions use the same lock. Chat needs a message between servers, which is what G1 with Redis would add.
 
-**Planned, not built:** G1, G2 (an AI summary of an innings, with figures from our code only), and the bonuses: voice questions, an offline scorecard and wicket notifications.
+**Planned, not built:** G1, G2 (an AI summary of an innings, with figures from our code only), and the other bonuses: an offline scorecard and wicket notifications.

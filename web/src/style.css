@@ -106,6 +106,8 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 .chat form { display: flex; gap: .6rem; }
 .chat .hint, .chat .error { margin-top: .4rem; }
 .chat li { padding: .6rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.voice { display: flex; align-items: center; gap: .6rem; margin-top: .6rem; }
+.voice .hint { margin: 0; font-size: .9rem; }
 .examples { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
 .examples button { font-size: .9rem; font-weight: 400; white-space: normal; text-align: left; }
 .chat time { color: var(--soft); font-size: .85rem; margin-left: .5rem; }
