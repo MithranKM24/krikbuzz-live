@@ -1,138 +1,326 @@
 # Krikbuzz Live
 
-A live cricket match centre: ball-by-ball feed, over predictions, fan chat and AI commentary.
+A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Work in progress.** See the feature status below.
+**Built and tested on one computer. Not deployed yet.**
 
-## Run it locally
+| | |
+|---|---|
+| Live link | `TO CONFIRM` after deployment |
+| How it works inside | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Questions that Ask the match supports | [DESIGN.md](DESIGN.md) |
 
-You need Node 24 and PostgreSQL 17 with `initdb` and `pg_ctl` on your PATH. On a Mac with Homebrew, run
-`export PATH="$(brew --prefix postgresql@17)/bin:$PATH"` first.
+**Two things to know first**
+
+- **The AI commentary was written before the match and is reused.** The app does not ask an AI for a new line for each ball. [Why](#where-ai-is-used)
+- **Ask the match scored 15 of 17 in its one test with the real AI, and did not reach its own pass mark.** All figures come from our code and not from the AI.
+
+## A quick tour
+
+1. **Open the page.** The match is already running, and no login is needed to watch.
+2. **Scorecard tab:** batting, bowling, extras, fall of wickets and partnerships, changing with every ball.
+3. **Ask tab:** try "Who is the top scorer?", then "Who won the toss?", which the data cannot answer.
+4. **Log in** with a [test login](#test-logins) or create an account. Pick a range under "Predict over", and see your points in the Leaderboard tab when that over ends.
+5. **Chat tab:** post a message. An AI checks it first.
+6. **Turn the network off and on again.** The missed balls are filled in.
+
+## Feature status
+
+"Built" means that it works and is tested on one computer. **Nothing has been tested on a live link yet.**
+
+| Assignment requirement | Status | Good to know |
+|---|---|---|
+| **M1** Signup, login, fan and admin roles checked on the server | Built | |
+| **M2** Every ball stored with a number, scoreboard, scorecard | Built | |
+| **M3** Every ball to every fan within 1 second, replay after a lost connection | Built | **The 1-second rule is not proven yet.** Our load test ran on one computer, without the internet |
+| **M4** Predictions, locking, points, live leaderboard | Built | |
+| **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | The free AI plan checks about 300 messages a day |
+| **M6a** A line of AI commentary for every ball | **Implemented with limitations** | Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
+| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI only |
+| **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. No real phone, Safari, Firefox or screen reader |
+| **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
+| **G2** AI innings summary (good to have) | Not built | |
+| **Bonus** Notifications, offline scorecard, voice questions | Not built | |
+
+**Added by us, not required:** replaying viewers take turns so they cannot delay the next ball, budgets for the free AI plan, a word list before the AI check, a check that balls are really coming, and a security header that blocks foreign scripts. [ARCHITECTURE.md](ARCHITECTURE.md) explains each.
+
+## Technology
+
+| Part | Used |
+|---|---|
+| Server | Node.js 24, Express 5, `ws` for WebSockets, `pg`, `zod`, `jsonwebtoken`. TypeScript, run directly by Node |
+| Database | PostgreSQL 17 |
+| Web page | React 19, Vite 8, TypeScript, plain CSS |
+| AI | Groq's free plan |
+| Tests | The test runner built into Node, and headless Chrome |
+
+## Set up
+
+**You need:**
+
+- Node.js 24 or newer, and npm
+- PostgreSQL 17, with `initdb`, `pg_ctl` and `createdb` on your PATH
+- Google Chrome, only for `npm run test:browser`
+- A free key from [console.groq.com](https://console.groq.com), only for chat and for unclear questions
+
+Tested on macOS. The commands need a Unix shell, so on Windows use WSL. Linux and WSL have not been tried.
 
 ```bash
+# On a Mac with Homebrew, first put PostgreSQL on the PATH:
+export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+
 npm install
-npm run db              # starts a private PostgreSQL in .pgdata, on port 5433
-cp .env.example .env    # then fill in JWT_SECRET and MATCH_SECRET
-npm run build           # builds the web app
+npm run db              # starts a private PostgreSQL on port 5433, with its data in .pgdata
+cp .env.example .env    # then fill in JWT_SECRET and MATCH_SECRET, see below
+npm run build           # builds the web page
 npm run dev             # http://localhost:3000
 ```
 
-The match starts at once. A ball with no approved AI sentence shows a template line, labelled as such.
+Make the two secrets with `openssl rand -hex 32`, once for each. The match starts at once.
 
-### How the AI commentary works
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the server with the settings in `.env`, and restarts it when a file changes |
+| `npm run dev:web` | Run it beside `npm run dev` while changing the web page. Open <http://localhost:5173> to see edits at once |
+| `npm run build` | Builds the web page into `web/dist` |
+| `npm start` | Runs the server for production. **It does not read `.env`:** the settings must be in the environment |
+| `npm run db`, `npm run db:stop` | Starts and stops the private PostgreSQL |
+| `npm run typecheck` | Checks the types |
 
-**The AI wrote the sentences before the match, and they are reused. It does not write a new answer for each ball.** A ball is bowled every 2.3 seconds, about
-35,500 a day, and Groq's free plan allows 100 requests a day.
+**Without a Groq key** the match, commentary, scorecard, predictions and clear questions all work. Chat answers 503, because no message is posted unchecked, and an unclear question gets a partial answer.
 
-1. The AI (`gpt-oss-120b`) was given only a batter, a bowler and a result, and wrote 4,374 lines, each for one such ball.
-2. Our code rejects errors a program can prove. A person then reads a selection and approves or rejects each one.
-3. Approved lines are in `server/data/commentary.json`, each with the AI's original words. When a ball is bowled, the server
-   takes the next sentence for that result and puts in the names of that batter and bowler. No word is changed. The only other
-   difference is typographic: in 16 of the 180 sentences the AI typed a curly apostrophe (’), and the app shows a straight one (').
-4. The finished words are saved with the ball, together with the id of the AI's line they come from. So live viewers, replays,
-   restarts and every server show the same words, also after the sentences change.
+**Your own PostgreSQL:** skip `npm run db`, create a database, and put its address in `DATABASE_URL`.
 
-**Limits.** Wording comes back during a match: in 1,500 simulated matches with the 180 sentences, 41% of balls repeated a sentence
-already used in that match, and many others sound alike. A person can miss a mistake. Nothing can prove that an AI wrote a line, because
-Groq does not sign its answers: the release check compares each one with the database the AI's answers were saved in.
+### Settings
 
-`npm run commentary:build` creates `commentary.json` from the list a person marked. It holds 180 sentences.
+All settings in `.env.example`:
 
-**If a sentence turns out to be wrong**, mark it `n` in the list, build the catalogue again and deploy it, so new balls stop
-using it. Old balls keep it, because history is not rewritten for a matter of taste. For a serious mistake, note the reason in
-the commit, make a backup, and run this with the id of the line in this database. Then restart every server, because they keep
-recent balls in memory. Those balls then show a labelled template, and `sentence_id` still says which sentence it was:
+| Setting | Needed | What it is |
+|---|---|---|
+| `DATABASE_URL` | Yes | Address of the database. The example fits `npm run db` |
+| `PORT` | No, 3000 | Port of the server |
+| `JWT_SECRET` | Yes | Signs the logins. At least 32 characters |
+| `MATCH_SECRET` | Yes | Decides every ball. At least 32 characters. **Anyone who has it can predict the match** |
+| `ADMIN_EMAIL` | No | Email of the admin. Empty means no admin |
+| `ADMIN_PASSWORD` | No | Password of the admin. At least 16 characters |
+| `GROQ_API_KEY` | No | Free key for the AI models |
 
-```sql
-UPDATE balls SET text = NULL WHERE sentence_id = 123;
+These are in the code but not in `.env.example`, because nobody has to set them:
+
+| Setting | Used for |
+|---|---|
+| `RAILWAY_ENVIRONMENT_ID` | Set by Railway. It tells the app that it can trust the visitor's address from Railway |
+| `BALL_MS` | Time between balls, 2,300 ms. Tests use a shorter one |
+| `COMMENTARY_FILE` | Another commentary file, for tests |
+| `TEST_DATABASE_URL` | Database for the tests. Its name must end in `_test`, **because the tests empty it** |
+
+A missing or weak setting stops the server at the start and is named in the message. Never commit `.env`.
+
+### Database changes
+
+There is no separate migration command. **Starting the server brings the database up to date:** `server/src/schema.sql` runs each time and adds only what is missing. It never deletes or rewrites rows.
+
+- **New database:** nothing to do. The first start creates the tables, the demo match, the admin and the commentary sentences.
+- **Database from an earlier version:** make a backup before you start the new version, because it adds two columns to `balls`.
+
+```bash
+pg_dump "$DATABASE_URL" > backup.sql
 ```
 
-### How Ask the match works
+## Test logins
 
-`POST /api/matches/:id/ask` with `{"question": "Who is the top scorer?"}` gives `{"answer": "..."}`. No login is needed.
+| Role | Email | Password |
+|---|---|---|
+| Fan 1 | `TO CONFIRM` | `TO CONFIRM` |
+| Fan 2 | `TO CONFIRM` | `TO CONFIRM` |
+| Fan 3 | `TO CONFIRM` | `TO CONFIRM` |
+| Admin | Not published here | `TO CONFIRM`: how it is sent to the evaluators |
 
-**The AI never gives a figure or writes an answer.** Our code reads the question, and refuses it if there is a word, name or number
-it does not know, so a condition can never be ignored in silence. It asks back when only the person can say what was meant, such as
-wickets taken or lost. For questions about how the match is going or who the best player is, `gpt-oss-120b` picks one
-of the meanings our code found. Our code then works out the figures from the stored balls and writes the answer. A clear question,
-such as the top scorer, the teams or which innings it is, never needs the AI. When the AI cannot be asked, an unclear question gets an answer that says it is only partial.
-[DESIGN.md](DESIGN.md) lists the supported questions, the limits and the trade-offs.
+- **Anyone can create a fan account** with "Log in", then "I am new here, create an account".
+- **Why the admin login is not here:** an admin can bowl balls early, so a public password would let anyone disturb the match for everybody.
+- **On your own computer** the admin is whatever you put in `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
+## The demo match
 
-Already have a PostgreSQL? Skip `npm run db` and set `DATABASE_URL` in `.env`.
+- The match id is `demo`. It never stops: when one match ends, the next begins with the next ball.
+- Coastal Kings play Highland Hawks, 20 overs each. Teams and players are invented.
+- A ball comes every 2.3 to 2.5 seconds. Nobody without the secret can know the result in advance.
+- Each match is new. All balls are kept, with one number that never starts again.
+
+## API
+
+The address is `http://localhost:3000` on your computer. Requests and answers are JSON. "Login" means the header `Authorization: Bearer <token>`: "Fan" is any account, "Admin" only the admin. Errors look like `{"error": "..."}`.
+
+| Method and path | Login | Send | Answer | Errors |
+|---|---|---|---|---|
+| `GET /api/health` | | | `{"status":"ok"}` | |
+| `POST /api/auth/signup` | | `email`, `password` (6 or more), `name` | 201 `{token, user}` | 400, 409 |
+| `POST /api/auth/login` | | `email`, `password` | `{token, user}` | 400, 401, 429 |
+| `GET /api/matches` | | | `{matches: [...]}` | |
+| `GET /api/matches/:id/balls?since=<seq>` | | | `{balls: [...]}`, every ball after `seq` | 400, 404 |
+| `POST /api/matches/:id/predictions` | Fan | `innings`, `over`, `bucket` (`0-5`, `6-10`, `11+`) | 201 `{prediction}` | 400, 401, 404, 409 |
+| `GET /api/matches/:id/leaderboard` | | | `{afterBall, leaderboard: [...]}` | 404 |
+| `POST /api/matches/:id/chat` | Fan | `text`, up to 300 characters | 201 `{message}` | 400, 401, 404, 422, 429, 503 |
+| `POST /api/matches/:id/ask` | | `question`, up to 200 characters | `{"answer": "..."}` | 400, 404, 429 |
+| `POST /api/matches/:id/simulate` | Admin | | `{seq}` | 401, 403, 404, 429 |
+
+Those are the paths the assignment asks for. We added:
+
+| Method and path | Login | Answer |
+|---|---|---|
+| `GET /api/health/match` | | 200 if there was a ball in the last 30 seconds, otherwise 503 |
+| `GET /api/matches/:id/chat` | | `{messages: [...]}`, the last 50 |
+| `GET /api/matches/:id/predictions` | Fan | `{predictions: [...]}`, your own in this match |
+| `GET /api/matches/:id/ai-coverage` | | How many balls of this match have an AI line |
+
+A question the data cannot answer gets status 200, and the answer says why. Only one over is open for predictions, and `GET /api/matches` says which in `predict`.
+
+```bash
+curl -X POST localhost:3000/api/matches/demo/ask -H 'content-type: application/json' -d '{"question":"Who is the top scorer?"}'
+```
+
+### WebSocket
+
+Connect to `/ws?matchId=demo&since=<seq>`, with `wss://` on an `https://` address. No login is needed.
+
+- `since=120` sends every ball from 121 on, in order, and then the live ones. `since=0` sends the whole history.
+- Without `since` you get only new balls.
+- After a lost connection, connect again with the last `seq` you have.
+
+```bash
+node -e "new WebSocket('ws://localhost:3000/ws?matchId=demo&since=0').onmessage = (e) => console.log(e.data)"
+```
+
+```json
+{"type":"ball","seq":1,"match":1,"innings":1,"over":1,"ball":1,"batter":"Arjun Vale","bowler":"Eli Sharda","result":"0","runs":0,"score":0,"wickets":0,"text":"Vale faces Sharda and the ball yields a dot ball.","ai":true,"at":1798182774884}
+```
+
+`ball` counts legal balls, so a wide has the number of the ball before it. `ai` is `false` when the text is a template. Messages of the types `chat` and `leaderboard` come on the same connection and have no `seq`.
 
 ## Tests
 
 ```bash
+npm test                # all automatic tests, about two minutes. Run "npm run build" first
 npm run typecheck
-npm test                # uses the krikbuzz_test database and empties it
-npm run check:release   # fails unless all 15 results have enough approved AI sentences. Needs the database with the AI's lines
-npm run test:moderation # asks the real AI models about 20 labelled messages, needs GROQ_API_KEY
-npm run test:size       # storage with 1.6 million balls
-npm run test:load       # 50 live viewers while 50 replay 1.24 million balls, about 11 minutes
-npm run test:browser    # the match page in a real Chrome, on a phone and on a computer, about a minute
+npm run test:browser    # the match page in a real Chrome, less than a minute
+npm run test:load       # 50 live viewers while 50 others replay 1.24 million balls, about 11 minutes
+npm run test:size       # disk space for 1.6 million balls
+npm run test:moderation # asks the real chat models about 20 messages. Needs GROQ_API_KEY
+npm run check:release   # is the commentary complete, and saved from the AI? Needs the author's database
 ```
 
-### Replay load test, 23 Dec 2026
+`npm test`, `test:browser`, `test:load` and `test:size` **empty their database**. They use `krikbuzz_test` from `npm run db`, or the one in `TEST_DATABASE_URL`, and refuse any name that does not end in `_test`. They use a fake AI, or none.
 
-**A local test: server, database and all 100 viewers on one Mac, so there was no internet delay.** It has not been run
-on a live link yet. It took 10 minutes with 1,240,000 stored balls, which used template commentary.
+### Latest results, 25 December 2026
 
-| Measured | Result | Limit |
+Commit `f143373`, on one Mac, with Node 24.20 and PostgreSQL 17.11.
+
+| Check | Result |
+|---|---|
+| `npm test`, in a fresh copy of the repository | **111 of 111 passed**, 130 seconds |
+| `npm run typecheck`, `npm run build` | Passed |
+| `npm run test:browser` | Passed: 4 stages of a match at 4 widths, live balls, and the change to the next match |
+
+The 111 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, and every figure of 300 whole matches.
+
+### Load test
+
+**On one computer, with the server, the database and all 100 viewers on it, so there was no internet delay.** It does not prove the 1-second rule for a live link. 50 people watched live for 10 minutes while 50 others replayed all 1,240,000 stored balls. The balls used template commentary.
+
+| Measured on 25 December 2026, commit `f143373` | Result | Our limit |
 |---|---|---|
 | Balls missing, repeated or out of order, of 62 million delivered | 0 | 0 |
-| Live delivery to 50 viewers while 50 others replayed | median 137 ms, 99% 346 ms, slowest 396 ms | 1 s |
-| Live delivery to the other 50 once they had caught up | median 114 ms, 99% 203 ms, slowest 204 ms | 1 s |
-| Replaying all 1,240,000 balls, 50 viewers at once | all caught up, 163 s | reported only |
-| Connections cut during replay and resumed | 30 of 30 | all |
-| Server memory, highest | 279 MB | 400 MB |
-| Longest gap between balls | 2.78 s | 3 s |
+| Live delivery to the 50 watching | median 111 ms, 99% 201 ms, slowest 202 ms | 1 s |
+| Live delivery to the other 50 once they had caught up | median 112 ms, 99% 203 ms, slowest 204 ms | 1 s |
+| Replaying 1,240,000 balls, 50 people at once | all caught up, slowest 166 s | reported only |
+| Connections cut during the replay and resumed | 30 of 30 | all |
+| Server memory, highest | 302 MB | 400 MB |
+| Longest time between two balls | 2.49 s | 3 s |
 
-### Chat moderation, 23 Dec 2026
+### Chat moderation with the real models, 23 December 2026
 
-`npm test` uses a fake AI. This separate check asked the real models about 10 abusive and 10 fine messages in English,
-Hindi and Tamil, some of them disguised or telling the AI to ignore its rules.
-
-| Model, in the order they are asked | Right | Median time |
-|---|---|---|
-| `openai/gpt-oss-20b` | 20 of 20 | 436 ms |
-| `qwen/qwen3.8-27b` | 19 of 20, missed one Tamil insult | 518 ms |
-| `openai/gpt-oss-safeguard-20b` | 3 of 3, its limits are too low for more | 190 ms |
-
-Twenty messages show that it works, not how often it will be wrong. **Groq's free plan allows 100 requests a day for each
-model, so chat can check about 300 messages a day.** After that, or if Groq is down, a message gets a 503 and is not
-posted. Nothing is ever posted unchecked.
-
-## Feature status
-
-| Feature | Status |
+| Model, in the order they are asked | Right |
 |---|---|
-| Login, signup and roles | Done |
-| Match simulator, scoring, crash safety | Done |
-| Predictions: next over only, one per fan, scoring, live leaderboard | Done |
-| AI commentary | Done: 180 human-reviewed AI sentences, written ahead of play and reused, see above |
-| WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
-| Web app: scoreboard, ball feed, commentary, reconnecting | Done |
-| Fan chat, 5 messages per 10 seconds, every message checked by AI before it is posted | Done, see the limits below |
-| Ask the match | Built. **Its one test with the real AI did not pass:** 15 of 17 replies were right, but only 2 of 4 for questions the data cannot answer. Our code now refuses those four itself, tested with a fake AI only. See [DESIGN.md](DESIGN.md) |
-| Scorecard tab: batting, bowling, extras, fall of wickets and partnerships for both innings, changing with every ball | Done, tested locally, not yet on a live link. See [DESIGN.md](DESIGN.md) |
+| `openai/gpt-oss-20b` | 20 of 20 |
+| `qwen/qwen3.8-27b` | 19 of 20, missed one Tamil insult |
+| `openai/gpt-oss-safeguard-20b` | 3 of 3, its limits are too low for more |
 
-## Roadmap
+**These numbers look better than they should.** Ten messages were abusive and ten were fine, in English, Hindi and Tamil. The first run was worse: 14 and 19 of 20 for the first two models tested, partly because the free limit cut it short. We then improved the instructions using the same 20 messages, and the table shows the last run of each model. New messages could do worse.
 
-1. The live link and the load test on it.
-2. Only once those are finished and stable, these good-to-haves. **Planned, not built:**
-   - **G1:** two backend servers sharing the live feed through Redis Pub/Sub. Servers already read every ball from
-     PostgreSQL, so Redis would only announce a new ball sooner and a lost message could not lose a ball.
-   - **G2:** an AI innings summary, using only figures our code calculates from the stored balls.
+## Where AI is used
+
+| Feature | AI | Our code |
+|---|---|---|
+| Ball results, score, scorecard, leaderboard | No | Everything |
+| **Commentary** | `gpt-oss-120b` wrote sentences on 23 December. **None is written while the app runs** | Picks the next approved sentence for the result and puts in the names |
+| **Ask the match** | `gpt-oss-120b` picks one of the meanings our code found, only when a question is unclear | Reads the question, refuses, calculates every figure and writes the answer |
+| **Chat moderation** | `gpt-oss-20b`, then `qwen3.8-27b`, then `gpt-oss-safeguard-20b`, for every new message | Word list, rate limit, and refusing when no model answers |
+
+**Why commentary is not written for each ball:** the match has about 35,000 balls a day, and the free plan allows 100 requests a day. So the AI wrote 4,374 lines ahead of play, our code rejected those with provable errors, and a person read a selection and approved 180. The page marks each line "AI" or "Template".
+
+**Ask the match with the real AI, 24 December:** 17 questions, one run, 15 right.
+
+| Group | Right | Needed |
+|---|---|---|
+| How the match stands | 8 of 8 | 7 |
+| Best player | 5 of 5 | 4 |
+| Not in the data | **2 of 4** | 3 |
+
+Every group had to reach its mark, so the test was **not passed**. The AI answered "How much is the match?" with the score and "What is the match on?" with a summary. Our code now refuses both without asking the AI. That was checked with a fake AI only.
+
+## Project Ownership and Development Contribution
+
+**Project Lead and Primary Developer: Mithran K M**
+
+I led Krikbuzz Live from the first analysis of the problem to implementation and release preparation. I was responsible for the overall engineering direction, the technical decisions, the validation and the final outcome. My responsibilities included:
+
+- Defining the project concept, objectives, requirements and feature priorities.
+- Making the architecture and technology-stack decisions.
+- Planning the frontend, backend, database, REST API and WebSocket architecture.
+- Directing development across authentication, live scoring, predictions, chat, AI commentary, Ask the match and the scorecard.
+- Reviewing technical decisions and challenging implementation approaches.
+- Identifying technical risks, and investigating performance, reliability and security issues.
+- Reviewing test results, investigating failures and deciding whether changes were acceptable.
+- Deciding about AI usage, data accuracy, security, performance and limited resources.
+- Reviewing and understanding the implementation.
+- Maintaining the documentation and preparing the project for evaluation.
+
+**This project was built with AI assistance, and I did not write every line by hand.** Claude Code wrote and changed code under my direction, and every commit names it as co-author. The AI tools assisted my work. They did not own the project or make its final engineering decisions.
+
+| Who | Role | Did |
+|---|---|---|
+| **Mithran K M** | Project Lead and Primary Developer | Product ownership and requirements, architecture and engineering decisions, implementation direction, code and test review, technical validation and release decisions |
+| **Claude Code** (Opus 5.6) | Primary coding and repository-execution assistant | Implementation, debugging, testing and code changes, under my direction |
+| **ChatGPT** (GPT-6) | Adviser | Architecture discussions, independent technical reviews, design and security analysis, test strategy, debugging guidance, documentation review, implementation prompts and release planning |
+| **Groq models** | Part of the product | Commentary sentences, chat moderation, and sorting unclear questions in Ask the match |
 
 ## AI usage log
 
 | Date | Tool | Used for |
 |---|---|---|
-| 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web app and tests |
-| 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences ahead of play, each checked by our code before it was saved |
-| 24 Dec 2026 | Claude Code (Opus 5.6) | Ask the match, the scorecard calculations and the shared visitor limits, with their tests |
-| 24 Dec 2026 | Groq, `gpt-oss-120b` | Picks the meaning of an unclear question in Ask the match, while the app runs. One test of 17 questions: 15 right, not passed |
-| 25 Dec 2026 | Claude Code (Opus 5.6) | The Scorecard tab, with its tests |
-| 23 Dec 2026 | Groq, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b` | Check chat messages for abuse while the app runs |
+| 21 to 25 Dec 2026 | ChatGPT (GPT-6) | Architecture discussions, technical and security reviews, test strategy and debugging guidance, preparing implementation prompts for Claude Code, documentation review and release planning. **It did not directly change repository files, or run the project's tests, commits or deployments** |
+| 22 to 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web page and tests |
+| 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences |
+| 23 Dec 2026 | Groq, `gpt-oss-20b` and `qwen3.8-27b` | Tried for commentary. None of their sentences are used |
+| 23 Dec 2026 | Groq, the three chat models | Tested on 20 messages |
+| 24 Dec 2026 | Claude Code (Opus 5.6) | Fairer replays, commentary catalogue, Ask the match, visitor limits |
+| 24 Dec 2026 | Groq, `gpt-oss-120b` | The test of 17 questions |
+| 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, documentation |
+
+## Known limitations
+
+- **Not deployed, and not measured over the internet.**
+- **AI limits of the free plan:** about 300 chat checks and 90 unclear questions a day. After that chat stops until the limit resets, and unclear questions get a partial answer.
+- **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
+- **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
+- **A finished match can be read for only about 2.3 seconds,** until the next one starts. Older matches have no screen.
+- **Signup has no limit, no email check and no password reset.** Reading data has no limit either.
+- **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
+- **Chat messages and unclear questions are sent to Groq.**
+
+[ARCHITECTURE.md](ARCHITECTURE.md#16-trade-offs-and-known-limits) has the reasons, and what would break first with 100,000 fans.
+
+## What comes next
+
+1. Deploy it, and run the load test on the live link.
+2. Only when that is stable: G1, two servers that share chat through Redis, and G2, an AI summary of an innings with figures from our code only.

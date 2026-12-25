@@ -2,7 +2,7 @@
 
 ## Ask the match
 
-```
+```text
 question ─► limits ─► one read of the match ─► understand() ─► one meaning ───────────► answer() ─► {"answer"}
                                                   │              ▲
                                                   ├─ several ─► choose() ─► AI picks one ─┘
@@ -55,13 +55,15 @@ This was chosen because a refusal is better than a confident answer to another q
 
 ### Not supported, and refused
 
-- Other matches, earlier matches, teams, tournaments and years. Only the match on the screen is covered.
+- Anything outside the match on the screen: other and earlier matches, teams and players that are not in it, tournaments and years.
+  **The two teams of this match and their players are supported**, see `teams`, `squads` and `player` above.
 - Fielders and catchers, ball speed, shots, weather, pitch, toss, captains: they are not recorded.
 - Reasons, predictions and opinions.
 - Prices, tickets, TV channels, streaming, and the rules of cricket.
 - The name of the match, and who a team plays against. The match knows these, but no answer is written yet.
 - Two questions in one, "he" or "they", and questions in languages other than English.
-- Unclear or misspelled player names. It asks "Did you mean ...?" and never answers for somebody else.
+- Unclear or misspelled player names. For a word of five or more letters with one letter wrong, it asks "Did you mean ...?". It never answers
+  for somebody else.
 - Phases such as "powerplay" and milestones such as "century".
 - Rankings by economy or strike rate, the most runs *conceded*, a ranking against one player, counting players instead of events,
   and byes or leg byes for one player.

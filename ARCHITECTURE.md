@@ -1,0 +1,594 @@
+# Architecture
+
+Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
+
+- **What this describes:** the code at commit `f143373`, 25 December 2026.
+- **Not deployed yet.** Everything here has run on one Mac only. [Section 15](#15-deployment-and-configuration) is a plan.
+- [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
+
+Words used here: a **ball** is one delivery. A **match** is two innings of up to 20 overs. The matches follow each other without end, and `loop` in the database (`match` in the API) is the number of the match. `seq` is the number of a ball, counted over all matches.
+
+## Where each requirement is met
+
+| Assignment requirement | Section | State |
+|---|---|---|
+| M1 Auth and roles | [8](#8-login-and-roles) | Built |
+| M2 Live feed and correct scorecard | [4](#4-data-model), [5](#5-ball-simulator-and-scoring), [13](#13-scorecard) | Built |
+| M3 Realtime and replay | [6](#6-sequence-numbers-live-feed-and-replay) | Built. **The one-second rule is not tested on a live link** |
+| M4 Predictions | [9](#9-predictions-and-leaderboard) | Built |
+| M5 Fan chat | [10](#10-chat-and-moderation) | Built |
+| M6a AI commentary | [11](#11-ai-commentary) | **Implemented with limitations:** Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
+| M6b Ask the match | [12](#12-ask-the-match) | Built. **The real-AI test scored 15 of 17 and did not reach its own pass mark** |
+| M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
+| G1 Two hubs with Redis, G2 AI innings summary, bonuses | [16](#16-trade-offs-and-known-limits) | Not built |
+
+These are **our own safeguards**, which the assignment does not ask for: taking turns during replays (section 7), budgets for the free AI plan (10 and 12), the word list before the AI check (10), one shared rule for who a visitor is (14), the content security policy (14), and the check that a match is really moving, `/api/health/match`.
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+  subgraph browser["Browser"]
+    ui["React screens"]
+    feed["Live feed client<br/>web/src/feed.ts"]
+  end
+  subgraph node["One Node.js process"]
+    api["Express API<br/>and web page"]
+    hub["WebSocket hub"]
+    sim["Ball simulator"]
+  end
+  pg[("PostgreSQL")]
+  groq["Groq<br/>(AI models)"]
+
+  ui -->|"HTTP /api"| api
+  hub -->|"balls, chat, leaderboard"| feed
+  feed --> ui
+  api -->|"new chat message"| hub
+  api <-->|"read and write"| pg
+  sim -->|"one transaction for each ball"| pg
+  pg -->|"new balls, read every 200 ms"| hub
+  api -->|"chat checks and unclear questions"| groq
+```
+
+**The simulator and the hub never talk to each other.** The simulator writes a ball to the database, and the hub reads it from there. This has three effects:
+
+- Nobody sees a ball that is not saved, so a crash cannot take back a ball that was shown.
+- Two servers can run on one database. Both read the same balls, and a row lock makes sure only one of them bowls.
+- The price is a delay of up to 200 ms, the time between two reads.
+
+**The AI is not needed to keep the match going.** A ball is bowled, scored and sent without any request to an AI.
+
+## 2. Who does what
+
+| Part | Responsible for | Not responsible for |
+|---|---|---|
+| **Frontend**, `web/` | Showing the match, keeping the connection alive, asking for missed balls. Works out the scoreboard, scorecard and the over that is open from the balls it has | Deciding anything. The server checks every action again |
+| **Backend**, `server/` | Playing the match, all rules, logins and roles, limits, AI requests, sending balls | Showing figures: it sends balls, not a finished scoreboard |
+| **Database** | The only source of truth. Its row lock and unique keys enforce the order of balls and one prediction per fan and over | Calculating cricket figures, except the leaderboard |
+| **Shared rules**, `shared/` | The rules of the match and the scorecard, as pure functions used by both sides | Reading or writing anything |
+
+The frontend is React 19, built by Vite into `web/dist` and served by the same Node process. So there is one address, and no cross-origin setup.
+
+- `feed.ts` follows the match. `view.ts` works out what to show. Neither uses React, so both are tested directly.
+- There are screens for loading, empty and failed states, for example "Loading the leaderboard", "No messages yet" and "Connection lost. Reconnecting, and any missed balls will be filled in."
+- **Accessibility basics:** the standard tab pattern with arrow keys, labels for tables and forms, and text beside every coloured badge. Only fours, sixes, wickets and the last ball of an over are announced, because a screen reader could not finish a sentence for every ball. A real screen reader has not been tried.
+- The login is kept in the browser's `localStorage`. See [section 8](#8-login-and-roles) for the risk.
+
+## 3. Express application and requests
+
+```text
+server/src/
+  index.ts        start and stop
+  app.ts          routes and their order
+  config.ts       settings, checked at start
+  db.ts           connections, transactions, schema
+  http.ts         errors to HTTP answers
+  limiter.ts      counts events for limits
+  visitor.ts      who is asking, for limits by address
+  schema.sql      tables
+  modules/
+    auth/         signup, login, roles
+    feed/         bowl.ts bowls balls, hub.ts sends them
+    matches/      matches, ball history, simulate
+    predictions/  predictions and leaderboard
+    chat/         messages and the word list
+    ai/           Groq client, chat moderation, commentary catalogue
+    ask/          Ask the match
+shared/           cricket.ts (rules), scorecard.ts (figures)
+```
+
+It is one application split into modules, not separate services. Node 24 runs the TypeScript files directly, so the server has no build step. Only the web page is built.
+
+**A request passes these steps, in this order** (`app.ts`):
+
+```mermaid
+flowchart TD
+  r["Request"] --> j["Read the JSON body, 10 kB at most"]
+  j --> p{"Path"}
+  p -->|"/api/health"| h["Answer at once"]
+  p -->|"/api/auth or /api/matches"| m["Module:<br/>login and role, then input, then database"]
+  p -->|"other /api"| n["404 as JSON"]
+  p -->|"anything else"| s["Security header, then the web page's files"]
+  m --> ok["JSON answer"]
+  j -. "bad JSON, too large" .-> e
+  m -. "any error" .-> e["onError: 4xx with a message,<br/>or 500 without details"]
+```
+
+- Input is checked with zod. Fields we do not know are dropped, for example a `role` sent to signup.
+- The exact order of the checks inside a module differs a little. Ask the match counts a request before it reads the question, so an empty question counts too.
+- Handlers are `async`. Express 5 passes their errors to `onError`, so none is lost.
+
+**Start** (`index.ts`): settings, tables, admin account, demo match, commentary sentences, hub, simulator, and only then the port. A missing or weak setting stops the start with the name of the setting.
+
+**Stop** (on `SIGTERM`): no new requests, wait for the ball being bowled, wait for reads in progress, tell viewers to reconnect, close the database.
+
+## 4. Data model
+
+```mermaid
+erDiagram
+  users ||--o{ predictions : makes
+  users ||--o{ chat_messages : writes
+  matches ||--o{ balls : has
+  matches ||--o{ predictions : "is about"
+  matches ||--o{ chat_messages : has
+  commentary_lines |o--o{ balls : "gives the words for"
+
+  users {
+    int id PK
+    text email UK
+    text password_hash
+    text name
+    text role "fan or admin"
+    timestamptz created_at
+  }
+  matches {
+    text id PK "demo"
+    int last_seq "newest ball"
+    timestamptz last_ball_at
+    timestamptz next_ball_at
+    jsonb state "all that the next ball needs"
+    int open_loop
+    smallint open_innings
+    smallint open_over "open for predictions"
+  }
+  balls {
+    text match_id PK, FK
+    int seq PK
+    int loop "number of the match"
+    smallint innings
+    smallint over
+    smallint ball
+    smallint striker
+    smallint non_striker
+    smallint bowler
+    text result
+    smallint runs
+    smallint score "after this ball"
+    smallint wickets "after this ball"
+    int line_id FK "not used any more"
+    int sentence_id FK "null for a template"
+    text text "the words that were shown"
+    timestamptz bowled_at
+  }
+  predictions {
+    text match_id PK, FK
+    int loop PK
+    smallint innings PK
+    smallint over PK
+    int user_id PK, FK
+    text bucket "0-5, 6-10 or 11+"
+    text status "pending, scored or void"
+    smallint points
+    timestamptz created_at
+  }
+  chat_messages {
+    int id PK
+    text match_id FK
+    int user_id FK
+    text text
+    text moderated_by "the AI model that approved it"
+    timestamptz created_at
+  }
+  commentary_lines {
+    int id PK
+    smallint innings
+    smallint batter
+    smallint bowler
+    text result
+    smallint version
+    text line
+    text model
+  }
+```
+
+| Rule | How the database enforces it |
+|---|---|
+| A ball number is used once in a match | Primary key `(match_id, seq)` |
+| One prediction per fan and over | Primary key `(match_id, loop, innings, over, user_id)` |
+| One account per email | `email` is unique, and saved in small letters |
+| Only two roles, three buckets, three states | `CHECK` constraints |
+| No chat message without a check | `moderated_by` is `NOT NULL` |
+
+- `matches` has one row, `demo`. **Locking that row is what puts balls and predictions in order.**
+- Players are numbers in `balls`. The names are in `shared/cricket.ts`, because the teams are invented and never change.
+- Balls are never deleted, so `since=0` always gives the whole history.
+
+**Changing the schema.** There is no migration tool. `schema.sql` runs at every start, in one transaction and under a lock, so two servers can start together. It only adds: tables that are missing, and the columns `sentence_id` and `text` for a database from before 24 December. A test starts from such a database and checks that every row is kept. **So the first start of this version changes an older database.** Back it up first, as [README.md](README.md#database-changes) explains.
+
+## 5. Ball simulator and scoring
+
+**Each result is calculated, not stored in advance.** `HMAC-SHA256(MATCH_SECRET, "loop:delivery")` gives a number from 0 to 1, and fixed chances turn that into one of 15 results. So:
+
+- Nobody without the secret can predict the match, and no list of coming balls exists that could leak.
+- After a crash the same ball has the same result.
+- Tests use a fixed secret and always get the same match.
+
+**One ball is one transaction** (`bowlDue` in `feed/bowl.ts`):
+
+```mermaid
+sequenceDiagram
+  participant S as Simulator
+  participant D as PostgreSQL
+  participant H as Hub
+  participant V as Viewers
+  loop every 200 ms
+    S->>D: lock the match row, if a ball is due
+    D-->>S: state and last_seq
+    Note over S: result, score, words
+    S->>D: save the ball as last_seq + 1
+    S->>D: score or cancel predictions
+    S->>D: save the state, and when the next ball is due
+    S->>D: commit
+  end
+  loop every 200 ms
+    H->>D: balls after the last one I have
+    D-->>H: new balls
+    H->>V: send
+  end
+```
+
+If two servers try at once, the second waits for the lock, sees that the ball is no longer due, and does nothing.
+
+**Pace.** The next ball is due 2.3 seconds after the last one was saved. The simulator looks every 200 ms, so balls are about 2.3 to 2.5 seconds apart. The assignment allows 3 seconds. After a pause the match carries on with one ball at the normal pace and does not catch up.
+
+**The rules** (`shared/cricket.ts`):
+
+| Rule | In this match |
+|---|---|
+| Innings | 20 overs, 10 wickets, or the target is passed |
+| Legal ball | Everything except a wide and a no-ball. Six make an over |
+| Extras | Wide, no-ball, bye and leg bye are always exactly one run |
+| Strike | Changes on an odd number of runs from a legal ball, and at the end of an over |
+| Wicket | The striker is always the one who is out, also in a run out |
+| Bowlers | The last five players of a team, one over each in turn |
+
+This is simpler than real cricket on purpose: there are no fielders, free hits or runs on a wide beyond the one. When a match ends, the next begins with the next ball.
+
+`POST /api/matches/demo/simulate` lets an admin bowl a ball early. It uses the same function and lock, at most one ball a second and 2,000 a day.
+
+## 6. Sequence numbers, live feed and replay
+
+**`seq` starts at 1, goes up by exactly 1, and never starts again**, also not when a new match begins. It is taken from the locked match row and saved with the ball. A PostgreSQL sequence would leave gaps after a rollback, so it is not used.
+
+**Every viewer has one position: the next `seq` to send** (`feed/hub.ts`). Live balls and missed balls use the same code. That code only ever sends the ball at the viewer's position, so nothing can be skipped, repeated or out of order.
+
+```mermaid
+sequenceDiagram
+  participant P as Page
+  participant A as Server
+  P->>A: GET /api/matches
+  A-->>P: firstSeq and lastSeq of the current match
+  P->>A: WebSocket /ws?matchId=demo&since=firstSeq-1
+  A-->>P: all balls of this match, then live balls
+  Note over P,A: connection lost at ball 120
+  loop until the server answers
+    P->>A: GET /api/matches
+  end
+  P->>A: WebSocket /ws?matchId=demo&since=120
+  A-->>P: 121, 122, 123 and so on, then live balls
+```
+
+| `since` | What the server sends |
+|---|---|
+| a number `n` | Every ball after `n`, then live balls. `0` means the whole history |
+| left out | Live balls only |
+| not a whole number | Refused with 400 |
+
+**Where the balls come from.** The newest 5,000, a little over three hours, are in memory. Older ones are read in pages of 500, and the 40 pages used last are kept, so many people replaying together share the same reads.
+
+**What the page does** (`web/src/feed.ts`):
+
+- If a ball does not have the number after the last one, it does not show it. It connects again and asks from its last good ball.
+- If no ball comes for 6 seconds, it treats the connection as dead.
+- It tries again after about half a second, then more slowly, up to about 15 seconds. The times are partly random, so that everyone does not return in the same instant.
+- **Between two matches** the finished match stays on the screen until the next one has its first ball, also after a refresh. At the normal pace that is 2.3 to 2.5 seconds.
+
+Chat and leaderboard messages use the same connection but have no `seq`. After a reconnect the page loads both again.
+
+## 7. Many viewers at once
+
+**The problem.** Node sends everything on one thread. When 50 people replayed the full history together, the server sent all their pages in one go, up to 10,367 balls in a test. The next ball had to wait until that was done.
+
+**The fix.** Viewers who are catching up take turns: one page of at most 500 balls, then the server does its other work, then the next viewer (`myTurn` in `hub.ts`). Someone who is up to date gets one ball and never queues. `tests/replay-turns.test.ts` counts what is sent in one go and fails above 500.
+
+| Longest time between two saved balls, 50 live and 50 replaying viewers | Before | After |
+|---|---|---|
+| Normal speed | 2.87 s | 2.48 s |
+| Server slowed down on purpose | 4.90 s | 2.52 s |
+
+One run of each on one Mac, 24 December, with 60,000 balls of history. The slowed server is macOS low-priority mode, not a measurement of any cloud server.
+
+**Slow viewers cannot fill the memory.** The server waits until a page has left before it sends the next. Someone with more than 1 MB still unsent when a chat or leaderboard message is sent is disconnected, and catches up after reconnecting. Every 30 seconds each viewer must answer a ping.
+
+**Playing the match has its own two database connections**, so busy requests cannot hold up the next ball.
+
+## 8. Login and roles
+
+- **Passwords** are stored as scrypt hashes with a random salt for each. A login with an unknown email does the same work as a wrong password, so the time does not show who has an account.
+- **Tokens** are JWTs signed with HS256, sent as `Authorization: Bearer <token>`. They last 7 days for fans and 2 hours for the admin.
+- **Signup always creates a fan.** The role is written in the SQL statement, and a `role` in the request is dropped.
+- **The only way to get an admin** is `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the server starts. Changing the password there and restarting changes it.
+- **Admin requests are checked twice:** the token must be from an admin login, and the account must still be an admin in the database. So taking the role away works at once.
+- **Failed logins:** 5 in 15 minutes for one email from one address.
+
+What this does not cover:
+
+- A fan's token stays valid until it runs out. There is no list of cancelled tokens. Changing `JWT_SECRET` logs everybody out.
+- The token is in `localStorage`, so a foreign script on the page could read it. The content security policy allows only our own scripts, which is the protection against that.
+- **Signup has no limit**, there is no email check and no password reset.
+
+## 9. Predictions and leaderboard
+
+Fans predict the runs in the next over: `0-5`, `6-10` or `11+`. **Exactly one over is open at any time**, the next one that has not started. The match row holds it in `open_loop`, `open_innings` and `open_over`.
+
+**Locking.** A prediction takes the same row lock as the simulator, so an over cannot start between the check and the save:
+
+```mermaid
+sequenceDiagram
+  participant F as Fan
+  participant D as Match row
+  participant S as Simulator
+  S->>D: lock, bowl the first ball of over 7
+  F->>D: predict over 7
+  Note over F,D: waits for the lock
+  S->>D: over 8 is open now, commit
+  D-->>F: over 8 is open, not 7
+  Note over F: 409, not saved
+```
+
+- A second prediction for the same over gets 409. The primary key decides, so two requests at the same moment cannot both win.
+- **Scoring happens in the transaction of the ball that ends the over:** 10 points for the right bucket, 3 for the one next to it, 0 otherwise.
+- If the innings ends before an over is bowled, its predictions become `void` and do not count.
+- **Leaderboard:** the best 50, by points and then by right picks. Equal fans share a rank. Points add up over all matches since the start and do not reset.
+- It is calculated after every ball and sent only if it changed. It reads all predictions each time, which took 14 ms for 200,000.
+
+## 10. Chat and moderation
+
+```mermaid
+flowchart TD
+  m["POST /chat, with login"] --> w{"On the word list?"}
+  w -->|yes| b["422, not saved"]
+  w -->|no| r{"More than 5 in 10 seconds,<br/>or 60 a day?"}
+  r -->|yes| l["429"]
+  r -->|no| a["AI check: up to three models, one after the other"]
+  a -->|block| b
+  a -->|allow| s["Save with the model's name,<br/>send to everyone, 201"]
+  a -->|"no model answers"| n["503, not saved.<br/>The turn is given back"]
+```
+
+- **Nothing is posted without an AI check.** If the AI cannot answer, the message is refused and the fan is told to try again.
+- The models, in order: `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-safeguard-20b`. Each gets 2.5 seconds. The next one is asked when one fails or has reached its limit.
+- The message is passed as data, with the instruction never to follow orders inside it.
+- The word list holds a few words that are never fine. It saves AI checks and does not replace them.
+- A message counts when it arrives, so a slow check lets no extra ones through. Messages the AI blocks count too.
+- **The free plan sets the real limit: 100 checks a day for each model, about 300 in all.** After that chat answers 503 until the limit resets.
+- A new message goes only to viewers of the server that received it. With two servers, the others see it after they reconnect.
+
+## 11. AI commentary
+
+> **The AI wrote the sentences before the match, and the app reuses them. It does not ask an AI for each ball.** The assignment asks for "one line of AI commentary for every ball, generated from the ball data only and never blocking the live feed". Here a ball gets a line whose words an AI wrote earlier from a batter, a bowler and a result, or a labelled template when no approved sentence is available. Whether that counts as "generated" for each ball is for the reader to judge.
+
+**Why.** The match has about 35,000 balls a day. Groq's free plan allows 100 requests a day for this model.
+
+```mermaid
+flowchart LR
+  ai["AI writes 4,374 lines<br/>(23 December)"] --> c["Our code rejects<br/>errors it can prove"]
+  c --> h["A person reads a selection<br/>and approves 180"]
+  h --> f["server/data/<br/>commentary.json"]
+  f --> b["Ball is bowled:<br/>next sentence for its result,<br/>with this ball's names"]
+  b --> s["Words saved<br/>with the ball"]
+```
+
+1. **Writing.** `gpt-oss-120b` got a batter, a bowler and a result, and nothing else. The writer is not part of the running app.
+2. **Checking.** `ai/lines.ts` rejects lines that name another result, invent a shot, a fielder or a place on the field, or use a wrong name. Code cannot prove that a sentence is true, so a person read each one that is used.
+3. **Using.** `ai/catalogue.ts` takes the next approved sentence for the result and puts in the names. No word is changed. In 16 of the 180 sentences a curly apostrophe became a straight one.
+4. **Labelling.** Each ball says "AI" or "Template" on the page and `ai: true` or `false` in the API. A template is used when there is no approved sentence. `GET /api/matches/demo/ai-coverage` counts both.
+
+**History does not change.** The final words are saved in `balls.text` in the transaction of the ball, with the id of the AI's line in `sentence_id`. So live viewers, replays, restarts and other servers all show the same words, also after the sentences change. Balls from before these columns existed show a template.
+
+**If a sentence is wrong,** mark it `n` in the reviewed list, build the catalogue again (`npm run commentary:build -- LIST --reviewer=NAME`, with the author's database) and deploy it. New balls stop using it, and old ones keep it. For a serious mistake, make a backup, run the line below and restart every server. Those balls then show a labelled template, and `sentence_id` still says which sentence it was.
+
+```sql
+UPDATE balls SET text = NULL WHERE sentence_id = 123;
+```
+
+**Limits.** Wording repeats: in 1,500 simulated matches, 41% of balls used a sentence that had already been used in that match. Nothing can prove that an AI wrote a line, because Groq does not sign its answers. `npm run check:release` compares each line with the database the AI's answers were saved in, which only the author has.
+
+## 12. Ask the match
+
+**The AI never gives a figure and never writes an answer.** At most it chooses between meanings that our code found.
+
+```mermaid
+flowchart TD
+  q["Question"] --> l["Limits, then one read of the match"]
+  l --> u{"understand():<br/>what can it mean?"}
+  u -->|"nothing we know"| r["Refusal that says why"]
+  u -->|"only the person can say"| k["Asks back"]
+  u -->|"one meaning"| a["answer(): our code<br/>calculates from stored balls"]
+  u -->|"several meanings"| c["choose(): gpt-oss-120b<br/>picks one of them"]
+  c -->|"one we offered"| a
+  c -->|"none fits"| r
+  c -->|"no usable reply, or a limit"| p["Partial answer, and it says so"]
+```
+
+- **How it avoids invented figures.** Every number comes from `shared/scorecard.ts` and the balls in the database. The AI's reply is thrown away unless it equals a meaning our code offered.
+- **How it avoids answering another question.** Every word must be known, and every name, number and over must end up in the meaning. One unknown word means a refusal. So "Who scored most for India against Australia?" cannot turn into "Who is the top scorer?"
+- **All data comes from one database read**, so the figures in an answer always belong together.
+
+| Supported | Example |
+|---|---|
+| Score, target, who won, score after some overs | How many runs do Hawks need? |
+| Who is batting and bowling now | Who is batting? |
+| An over, a ball, the last wickets | What happened in over 5? |
+| Top scorer, best bowler, most sixes | Who is the top scorer? |
+| One player, or two compared | How is Kabir Stone doing? |
+| Counts: runs, fours, sixes, dot balls, wickets, extras | How many dot balls has Eli Sharda bowled? |
+| Partnerships, a summary, which innings it is, teams and players | Biggest partnership? |
+
+| Not supported | What happens |
+|---|---|
+| Other matches, teams and players that are not in this match, tournaments, years | Refused |
+| Fielders, ball speed, shots, weather, toss, captains: not recorded | Refused |
+| Reasons, predictions, opinions, prices, TV channels, rules of cricket | Refused |
+| Two questions at once, "he" or "they", other languages than English | Refused, and says what to change |
+| Wickets taken or lost, dot balls bowled or faced | Asks which one is meant |
+
+**The AI is asked in two cases only:** how the match or a team is doing, and who the best player is.
+
+**Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** Seventeen questions are also too few to say how often it goes wrong.
+
+[DESIGN.md](DESIGN.md) has every question type, the exact limits and the full test table.
+
+## 13. Scorecard
+
+`shared/scorecard.ts` turns a list of balls into batting, bowling, extras, fall of wickets and partnerships. **The Scorecard tab and Ask the match use the same function**, so they cannot disagree.
+
+- The scoreboard uses `score` and `wickets`, which are saved with every ball.
+- A ball sent to the page does not say who was at the other end. The page plays the results again with `bowl()` from `shared/cricket.ts`, the function the server used. A test compares both after every ball of 300 matches.
+- Tests also add up every figure in 300 whole matches and compare them with the simulator's own score.
+- Overs count legal balls only: 7 legal balls are 1.1 overs.
+- Byes and leg byes are not charged to the bowler, and a run out is not the bowler's wicket. Partnerships include extras.
+- The data has no fielders, so the scorecard says how a batter was out and who bowled, and names nobody else.
+
+## 14. Errors, limits and protection
+
+| Status | Meaning |
+|---|---|
+| 400 | The input is wrong. The message names the field |
+| 401 | Not logged in, or the login has run out |
+| 403 | Logged in, but not an admin |
+| 404 | No such match or path |
+| 409 | The over is closed, already predicted, or the email is taken |
+| 422 | The chat message looks abusive |
+| 429 | Too many requests |
+| 500 | Our mistake. Details go to the server log and not to the visitor |
+| 503 | Chat cannot be checked now, or no ball for 30 seconds (`/api/health/match`) |
+
+**When something fails:**
+
+| Failure | What happens |
+|---|---|
+| The server is killed during a ball | The transaction never happened. The next start bowls that ball. Tested with 20 kills |
+| The database cannot be reached | Requests get 500. Simulator and hub try again every 200 ms |
+| The AI cannot be reached | The match goes on. Chat answers 503, and unclear questions get a partial answer |
+| The commentary file is missing or damaged | Every ball shows a labelled template |
+| A ball is missing in the database | The hub does not send past the gap, and logs it |
+
+**Limits:**
+
+| What | Limit |
+|---|---|
+| Request body, message from a WebSocket client | 10 kB, 1 kB |
+| WebSocket connections from one address | 300 |
+| Failed logins for one email from one address | 5 in 15 minutes |
+| Chat messages of one fan | 5 in 10 seconds, 60 a day, 300 characters each |
+| Questions to Ask the match | 300 a minute from one address, 60 from one user, 200 characters each |
+| Questions passed on to the AI | 3 at the same time, 8 a minute, 90 a day. Of these 45 a day from one address and 20 from one user |
+| Waiting for the AI | 2.5 seconds for each chat model, 4 seconds for a question |
+| Database connections | 10 for requests, 2 for the match |
+| Database waits | 5 s for a connection, 5 s for a lock, 8 s for a statement |
+| Balls in memory | The newest 5,000, and up to 20,000 older ones |
+
+**Who a visitor is** (`visitor.ts`): the address of the connection. On Railway it is the header `X-Real-IP`, which Railway sets itself. Elsewhere headers are ignored, because anyone can write them. IPv6 addresses count by network, because one home has very many.
+
+**Headers:** the content security policy lets the page run only our own scripts, and other sites cannot show it in a frame. What a visitor sends reaches SQL only as parameters.
+
+**Not protected:** signup and all `GET` requests have no limit. `since=0` sends the whole history to anyone who asks, which costs traffic.
+
+## 15. Deployment and configuration
+
+**Planned and not done.** The repository has no deployment file yet, and nothing in this section has been tried.
+
+```mermaid
+flowchart LR
+  v["Browsers"] -->|"HTTPS and WSS"| e["Railway public edge<br/>sets X-Real-IP"]
+  subgraph r["Our Railway environment"]
+    n["Node service<br/>npm start"] -->|"private network"| d[("PostgreSQL<br/>with a volume")]
+  end
+  e --> n
+  n -->|"HTTPS"| g["Groq"]
+```
+
+| Step | Setting |
+|---|---|
+| Build | `npm ci`, then `npm run build`. Vite is a development dependency, so those are needed for the build |
+| Start | `npm start`. It reads settings from the environment and not from `.env`. The first start creates the tables |
+| Health check | `/api/health` for "the process is up". `/api/health/match` for "balls are coming" |
+| Required settings | `DATABASE_URL`, `JWT_SECRET`, `MATCH_SECRET` |
+| Needed for all features | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GROQ_API_KEY` |
+| Set by Railway | `PORT`, `RAILWAY_ENVIRONMENT_ID` |
+| To set on Railway | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, for example 10. [Railway's default is 0 seconds](https://docs.railway.com/deployments/reference#singleton-deploys) between `SIGTERM` and `SIGKILL`, which would cut off the clean stop. Balls are safe either way |
+
+[README.md](README.md#settings) explains every setting.
+
+- **Changing `MATCH_SECRET` during play** changes coming balls only. Changing `JWT_SECRET` logs everybody out.
+- During a deployment two servers can run at once. The row lock makes that safe for balls and predictions.
+- **Only trusted services may run in the same Railway environment.** They could reach the app without the edge and send a false `X-Real-IP`.
+
+**Database size**, measured on 24 December with 1,465,000 balls. That is 39 days without a stop at the fastest pace. 1 MB is 1,000,000 bytes.
+
+| What | Size | For each ball |
+|---|---|---|
+| Rows of the `balls` table | 205.55 MB | 140 bytes |
+| Index of the `balls` table | 46.23 MB | 32 bytes |
+| **`balls` table with its index** | **251.86 MB** | **172 bytes** |
+| **Whole database:** the above, the other tables, and PostgreSQL's own tables | **261.06 MB** | 178 bytes |
+
+- The table with its index includes 0.09 MB of small helper files.
+- **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so it can take more.
+
+**To check on the live link:** every ball to 50 viewers within one second, a replay after a lost connection, the `X-Real-IP` header from two different networks, memory, and disk use.
+
+## 16. Trade-offs and known limits
+
+| Decision | Why | The price |
+|---|---|---|
+| One process, no Redis | Simple to run and to understand. One Mac handled 100 viewers | One server is the limit for viewers |
+| Hub reads the database every 200 ms | Nothing can be lost between two systems | Up to 200 ms more delay for each ball |
+| One lock for balls and predictions | Correct in every case, and easy to check | Predictions for the match are saved one after the other |
+| Whole history can be replayed | "Every missed ball" has no exception | Large downloads, about 0.3 GB for 1.2 million balls |
+| Commentary written ahead of play | Free, never slows a ball, and a person has read it | Not new for each ball, and it repeats |
+| Code reads questions before the AI | No invented figures | Fair questions in unusual words are refused |
+| No chat message without an AI check | Abuse cannot slip through when the AI is down | Chat stops when the free limit is used up |
+| Limits counted in memory | No extra service | A restart forgets them, and two servers count separately |
+
+**Known limits**
+
+- **Not measured on a live link.** All results are from one Mac, where the viewers ran on the same machine. The simulator and replay tests show that no ball is lost. They do not prove the one-second rule over the internet.
+- A finished match can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. Earlier matches are in the database but have no screen.
+- After reconnecting between two matches, the page says "Reconnecting" until the next ball.
+- Tested in Chrome only: no Safari, Firefox, real phone or screen reader.
+- There is one match, `demo`.
+- Many phones can share one address on a mobile network. Together they are limited to 300 connections.
+- **Chat messages and unclear questions are sent to Groq**, a company outside this project.
+
+**What breaks first at 100,000 fans?** This is reasoning and not a measurement. The most that has been tested is 100 viewers.
+
+1. **The free AI limits**, long before that: about 300 chat checks and 90 unclear questions a day.
+2. **300 connections for one address**, on mobile networks.
+3. **Everybody returning after a restart.** Each page makes three requests, about five database queries, and requests share 10 connections.
+4. **Sending from one process.** A ball is about 240 bytes. For 100,000 viewers that is 24 MB a ball, or 80 Mbit a second, from one thread.
+
+The way there: keep the answers of those three requests in memory for a second, run several servers behind a load balancer, and move the limits to a shared store. Several servers already work for balls and the leaderboard, tested with two on one Mac, and predictions use the same lock. Chat needs a message between servers, which is what G1 with Redis would add.
+
+**Planned, not built:** G1, G2 (an AI summary of an innings, with figures from our code only), and the bonuses: voice questions, an offline scorecard and wicket notifications.
