@@ -1,4 +1,5 @@
-import { isBoundary, isLegal, isWicket, OVERS, TEAMS, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
+import { bowl, isBoundary, isLegal, isWicket, newMatch, OVERS, TEAMS, type Ball, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
+import { scorecard } from '../../shared/scorecard.ts';
 
 // What the screen shows, worked out from the balls alone. No React here, so it can be tested directly.
 
@@ -36,6 +37,29 @@ export function scoreboard(balls: LiveBall[]) {
     chase,
     over: balls.filter((b) => b.innings === latest.innings && b.over === latest.over),
   };
+}
+
+/**
+ * Both innings of the match on the page. A ball sent to the page does not say who was at the other end, so the results are
+ * played again by the rules the server used, which give the same balls. The page always has its match from the first ball.
+ */
+export function bothInnings(shown: LiveBall[]) {
+  const match = shown[0]!.match;
+  let state = newMatch(match);
+  const played: Ball[] = shown.map((b) => {
+    const { ball, next } = bowl(state, b.result);
+    state = next;
+    return ball;
+  });
+  return ([1, 2] as const).map((innings) => {
+    const balls = played.filter((b) => b.innings === innings);
+    const card = scorecard(balls);
+    const over = state.loop > match || state.innings > innings;
+    // A new batter is in from the moment the last one is out, before the next ball.
+    const comingIn = over || !balls.length ? [] : [state.striker, state.nonStriker].filter((p) => !card.batting.some((b) => b.player === p));
+    card.batting.push(...comingIn.map((player) => ({ player, runs: 0, balls: 0, fours: 0, sixes: 0, out: null })));
+    return { innings, balls, card, over, target: innings === 2 ? state.target : null };
+  });
 }
 
 /**

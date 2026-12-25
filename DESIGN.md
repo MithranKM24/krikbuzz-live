@@ -128,3 +128,16 @@ Seventeen questions show that a problem exists, not how often it happens.
 - If the header is missing or wrong on Railway, visitors share the address of the proxy, and the server says so once in its log.
 
 **Not checked yet:** the header on a real Railway link. Railway says these details may change.
+
+## Scorecard
+
+The Scorecard tab needs no endpoint of its own. The page already has every ball of the match, and `shared/scorecard.ts` works out the
+figures for both the tab and Ask the match, so the two cannot disagree.
+
+A ball sent to the page does not say who was at the other end. `bothInnings()` in `web/src/view.ts` plays the results again with the
+simulator's own rules, which gives the same balls the server saved. A test compares them over 300 matches.
+
+- **Maiden:** six legal balls by one bowler with nothing charged to the bowler. Byes and leg byes do not spoil one. An unfinished over is never one.
+- A batter who is out is shown with how and the bowler. Fielders are not recorded, so none is named.
+- A new batter is shown from the moment the last one is out.
+- **A finished match can be read only until the next one starts, 2.3 seconds later.** The page keeps one match at a time.

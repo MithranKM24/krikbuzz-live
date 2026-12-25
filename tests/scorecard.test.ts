@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { bowl, isWicket, newMatch, pickResult, type Ball, type Result, type State } from '../shared/cricket.ts';
-import { best, byFigures, isDot, oversFrom, scorecard } from '../shared/scorecard.ts';
+import { best, byFigures, extrasOf, isDot, maidens, oversFrom, perOver, scorecard, strikeRate } from '../shared/scorecard.ts';
 
 /** The real simulator bowls these results from the start of a match. */
 export function play(results: Result[], from: State = newMatch(1)) {
@@ -77,6 +77,29 @@ test('no balls give an empty card, and equal players are all named', () => {
   assert.deepEqual(best([b(0, 1, 9), b(1, 2, 20), b(2, 2, 12), b(3, 2, 12)], byFigures).map((x) => x.player), [2, 3]);
   assert.deepEqual(best([b(0, 1, 9), b(1, 2, 20), b(2, 2, 12), b(3, 1, 9)], byFigures, 3).map((x) => x.player), [2, 1, 0, 3]);
   assert.deepEqual([0, 6, 7, 24].map(oversFrom), ['0', '1', '1.1', '4']);
+});
+
+test('extras by kind, and rates that do not exist before the first ball', () => {
+  assert.deepEqual(extrasOf(play(['wide', '4', 'wide', 'noball', 'bye', 'legbye', 'legbye', 'legbye', '6']).balls), { wides: 2, noballs: 1, byes: 1, legbyes: 3 });
+  assert.deepEqual([perOver(14, 6), perOver(7, 8), perOver(1, 0)], ['14.00', '5.25', null]);
+  assert.deepEqual([strikeRate(6, 4), strikeRate(0, 3), strikeRate(0, 0)], ['150.0', '0.0', null]);
+});
+
+test('a maiden is a whole over with nothing charged to the bowler', () => {
+  const dots = Array<Result>(6).fill('0');
+  const of = (...results: Result[]) => maidens(play(results).balls, 0);
+  assert.equal(of(...dots), 1);
+  assert.equal(of('0', '0', 'bowled', '0', '0', 'runout'), 1);
+  assert.equal(of('0', 'bye', '0', 'legbye', '0', '0'), 1); // not the bowler's fault
+  assert.equal(of('0', '0', 'wide', '0', '0', '0', '0'), 0);
+  assert.equal(of('0', '0', 'noball', '0', '0', '0', '0'), 0);
+  assert.equal(of('0', '0', '0', '0', '0', '1'), 0);
+  assert.equal(of('0', '0', '0', '0', '0'), 0); // not finished
+  // Bowler 0 bowls overs 1 and 6. Over 2, with a run, belongs to bowler 1.
+  const { balls } = play([...dots, '1', ...dots.slice(1), ...dots, ...dots, ...dots, ...dots]);
+  assert.deepEqual([0, 1, 2].map((b) => maidens(balls, b)), [2, 0, 1]);
+  // All out after four balls of over 2, so that over was never finished.
+  assert.deepEqual([0, 1].map((b) => maidens(play(Array<Result>(10).fill('bowled')).balls, b)), [1, 0]);
 });
 
 test('in 300 whole matches every figure adds up to the score the simulator kept', () => {

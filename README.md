@@ -71,6 +71,7 @@ npm run check:release   # fails unless all 15 results have enough approved AI se
 npm run test:moderation # asks the real AI models about 20 labelled messages, needs GROQ_API_KEY
 npm run test:size       # storage with 1.6 million balls
 npm run test:load       # 50 live viewers while 50 replay 1.24 million balls, about 11 minutes
+npm run test:browser    # the match page in a real Chrome, on a phone and on a computer, about a minute
 ```
 
 ### Replay load test, 23 Dec 2026
@@ -115,11 +116,11 @@ posted. Nothing is ever posted unchecked.
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |
 | Fan chat, 5 messages per 10 seconds, every message checked by AI before it is posted | Done, see the limits below |
 | Ask the match | Built. **Its one test with the real AI did not pass:** 15 of 17 replies were right, but only 2 of 4 for questions the data cannot answer. Our code now refuses those four itself, tested with a fake AI only. See [DESIGN.md](DESIGN.md) |
-| Scorecard screen | Not started. Its calculations are done and used by Ask the match |
+| Scorecard tab: batting, bowling, extras, fall of wickets and partnerships for both innings, changing with every ball | Done, tested locally, not yet on a live link. See [DESIGN.md](DESIGN.md) |
 
 ## Roadmap
 
-1. The scorecard screen. It is mandatory.
+1. The live link and the load test on it.
 2. Only once those are finished and stable, these good-to-haves. **Planned, not built:**
    - **G1:** two backend servers sharing the live feed through Redis Pub/Sub. Servers already read every ball from
      PostgreSQL, so Redis would only announce a new ball sooner and a lost message could not lose a ball.
@@ -133,4 +134,5 @@ posted. Nothing is ever posted unchecked.
 | 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences ahead of play, each checked by our code before it was saved |
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Ask the match, the scorecard calculations and the shared visitor limits, with their tests |
 | 24 Dec 2026 | Groq, `gpt-oss-120b` | Picks the meaning of an unclear question in Ask the match, while the app runs. One test of 17 questions: 15 right, not passed |
+| 25 Dec 2026 | Claude Code (Opus 5.6) | The Scorecard tab, with its tests |
 | 23 Dec 2026 | Groq, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b` | Check chat messages for abuse while the app runs |

@@ -74,7 +74,7 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 .picks [aria-pressed=true] { background: var(--gold); color: #14231d; }
 .hint { color: var(--soft); min-height: 1.5rem; }
 .mine li { display: grid; grid-template-columns: 3.6rem 1fr auto; gap: .5rem; padding: .4rem 0; border-top: 1px solid var(--rule); }
-[role=tablist] { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--rule); }
+[role=tablist] { display: flex; flex-wrap: wrap; gap: 0 1.25rem; border-bottom: 1px solid var(--rule); }
 [role=tab] { background: none; color: var(--soft); border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: .4rem 0; }
 [role=tab][aria-selected=true] { color: var(--ink); border-color: var(--gold); }
 [role=tabpanel] > :not(.feed) { margin-top: 1rem; }
@@ -85,6 +85,23 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 .leaders tbody th { font-weight: 400; overflow-wrap: anywhere; }
 .leaders td:last-child, .leaders .me th { font-weight: 700; }
 .leaders .me { background: light-dark(#fff1cf, #3a2f12); }
+
+/* scorecard */
+.innings + .innings { margin-top: 2rem; }
+.innings h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; font: 600 1.35rem var(--narrow); }
+.innings h2 span { font: 400 .9rem system-ui, sans-serif; color: var(--soft); }
+.innings table { width: 100%; margin-top: .75rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.innings caption, .innings h3 { text-align: left; font-size: 1rem; font-weight: 600; }
+.innings h3 { margin-top: 1.25rem; }
+.innings table ~ table { margin-top: 1.25rem; }
+.innings th, .innings td { padding: .45rem .3rem; text-align: right; vertical-align: top; border-bottom: 1px solid var(--rule); }
+.innings th:first-child { padding-left: 0; text-align: left; }
+.innings thead { color: var(--soft); font-size: .85rem; }
+.innings tbody th { font-weight: 400; overflow-wrap: anywhere; }
+.innings th small { display: block; font-size: .85rem; font-weight: 400; color: var(--soft); }
+.innings .main, .result { font-weight: 700; }
+.result { margin-bottom: .75rem; }
+.falls li { display: grid; grid-template-columns: 4rem 1fr auto; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
 
 .chat form { display: flex; gap: .6rem; }
 .chat .hint, .chat .error { margin-top: .4rem; }

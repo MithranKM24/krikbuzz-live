@@ -6,6 +6,7 @@ import { Chat } from './Chat.tsx';
 import type { Feed, Status } from './feed.ts';
 import { Leaderboard } from './Leaderboard.tsx';
 import { Predict } from './Predict.tsx';
+import { Scorecard } from './Scorecard.tsx';
 import { Tabs } from './Tabs.tsx';
 import { useFeed } from './useFeed.ts';
 import { badge, byOver, kind, overs, scoreboard, teamName } from './view.ts';
@@ -69,7 +70,7 @@ function Match({ balls, board, chat }: Omit<Feed, 'status'>) {
       <Announcer ball={s.latest} />
 
       <Predict balls={balls} />
-      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Leaderboard', <Leaderboard board={board} />], ['Ask', <Ask asked={asked} onAnswer={(a) => setAsked((old) => [{ ...a, id: (old[0]?.id ?? 0) + 1 }, ...old].slice(0, 20))} />], ['Chat', <Chat messages={chat} />]]} />
+      <Tabs label="More about the match" panels={[['Ball by ball', <Balls balls={balls} />], ['Scorecard', <Scorecard balls={balls} />], ['Leaderboard', <Leaderboard board={board} />], ['Ask', <Ask asked={asked} onAnswer={(a) => setAsked((old) => [{ ...a, id: (old[0]?.id ?? 0) + 1 }, ...old].slice(0, 20))} />], ['Chat', <Chat messages={chat} />]]} />
     </>
   );
 }

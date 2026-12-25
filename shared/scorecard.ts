@@ -62,6 +62,21 @@ export function scorecard(balls: Ball[]): Scorecard {
   return card;
 }
 
+/** Runs from each kind of extra. */
+export function extrasOf(balls: Ball[]) {
+  const from = (r: Result) => balls.filter((b) => b.result === r).reduce((sum, b) => sum + b.runs, 0);
+  return { wides: from('wide'), noballs: from('noball'), byes: from('bye'), legbyes: from('legbye') };
+}
+/** Whole overs of one bowler in one innings with nothing charged to that bowler. Byes and leg byes do not spoil one, a wide does. */
+export function maidens(balls: Ball[], bowler: number) {
+  const overs = Object.values(Object.groupBy(balls.filter((b) => b.bowler === bowler), (b) => b.over)) as Ball[][];
+  return overs.filter((o) => o.at(-1)!.ball === 6 && !o.some((b) => b.runs && isAgainstBowler(b.result))).length;
+}
+/** Economy of a bowler, or run rate of a team. null before the first legal ball. */
+export const perOver = (runs: number, legal: number) => (legal ? ((runs * 6) / legal).toFixed(2) : null);
+/** null before the first ball faced. */
+export const strikeRate = (runs: number, faced: number) => (faced ? ((runs * 100) / faced).toFixed(1) : null);
+
 /** Everybody equal to the best, or the best `limit` and anyone equal to the last of those. */
 export function best<T>(list: T[], compare: (a: T, b: T) => number, limit = 1): T[] {
   const sorted = list.toSorted(compare);
