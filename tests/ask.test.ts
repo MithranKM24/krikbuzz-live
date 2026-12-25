@@ -173,8 +173,172 @@ test('questions are read exactly: numbers, players, teams and overs all count', 
   for (const [q, want] of read) assert.deepEqual(meanings(q), [want], q);
 });
 
+// Two meanings that only the person asking can tell apart. We ask back, and never guess.
+const UNCLEAR: [string, string][] = [
+  ['Wickets for Hawks?', 'Do you mean wickets taken by Highland Hawks, or wickets lost by Highland Hawks? Please ask again with the word "taken" or "lost".'],
+  ['How many wickets for the Kings?', 'Do you mean wickets taken by Coastal Kings, or wickets lost by Coastal Kings? Please ask again with the word "taken" or "lost".'],
+  ['Dots by Sharda', 'Do you mean dot balls bowled by Eli Sharda, or dot balls faced by Eli Sharda? Please ask again with the word "bowled" or "faced".'],
+  ['Finch dots', 'Do you mean dot balls bowled by Omar Finch, or dot balls faced by Omar Finch? Please ask again with the word "bowled" or "faced".'],
+  ['Dots against Sharda', 'Do you mean dot balls bowled by Eli Sharda, or dot balls faced by Eli Sharda? Please ask again with the word "bowled" or "faced".'],
+  ['Dot balls by Mercer in the last over', 'Do you mean dot balls bowled by Yash Mercer, or dot balls faced by Yash Mercer? Please ask again with the word "bowled" or "faced".'],
+  ['Kings extras', 'Do you mean extras bowled by Coastal Kings, or extras faced by Coastal Kings? Please ask again with the word "bowled" or "faced".'],
+];
+
+test('wickets taken or lost, dot balls bowled or faced: we ask back, without the AI and without a figure', async () => {
+  await store(MATCH);
+  for (const [q, back] of UNCLEAR) {
+    assert.equal(await ask(q), back);
+    assert.doesNotMatch(back, /\d/); // no figure of either meaning is given away
+  }
+  assert.equal(ai.asked.length, 0);
+  await store(play());
+  assert.equal(await ask('Wickets for Hawks?'), UNCLEAR[0]![1]); // the same before the first ball
+  assert.equal(ai.asked.length, 0);
+  // The word we ask for settles it.
+  assert.deepEqual(meanings('Wickets taken by the Hawks?'), [{ type: 'count', what: 'wickets', innings: 1 }]);
+  assert.deepEqual(meanings('Wickets lost by the Hawks?'), [{ type: 'count', what: 'wickets', innings: 2 }]);
+  assert.deepEqual(meanings('Dots bowled by Sharda'), [{ type: 'count', what: 'dots', innings: 1, bowler: 'Eli Sharda' }]);
+  assert.deepEqual(meanings('Dots faced by Sharda'), [{ type: 'count', what: 'dots', innings: 2, batter: 'Eli Sharda' }]);
+  assert.deepEqual(meanings('Finch dots faced'), [{ type: 'count', what: 'dots', innings: 1, batter: 'Omar Finch' }]);
+  assert.deepEqual(meanings('Extras faced by the Kings'), [{ type: 'count', what: 'extras', innings: 1 }]);
+  assert.deepEqual(meanings('Extras bowled by the Kings'), [{ type: 'count', what: 'extras', innings: 2 }]);
+});
+
+// Common words, but not about how the match stands. No reading may be offered for these, so the AI can never choose one.
+const UNRELATED: [RegExp, string[]][] = [
+  [/no prices or tickets/, ['How much is the match?', 'how much is it', 'How much is this match?', 'How much is the game right now?', 'How much for the match?', 'How much does the match cost?', 'What is the price of the match?', 'How much is a ticket?', 'How much is the Kings v Hawks match?', 'How much will the match cost?', 'How much is the match going for?', 'How much is a bat?', 'How much is the ball?']],
+  [/which TV channel or app/, ['What is the match on?', 'What is it on?', "What's the match on right now?", 'What is the game on?', 'What is on now?', 'What channel is the match on?', 'Which channel is it on?', 'Where can I watch the match?', 'Where is the match on?', 'Is the match on TV?', 'What is the Kings v Hawks match on?', 'Which app is streaming this?']],
+  [/don't explain cricket or its rules/, ['What is a six?', 'What is an over?', 'What is a no-ball?', 'How many balls are in an over?', 'How many runs is a boundary?']],
+  [/don't know or can't match/, ['What is the biggest game?', 'Is everyone there?', 'Who is the match for?', 'What is this for?', 'What is the match about?', 'Who is doing the match?', 'Which side is right?', 'What is it?', 'Who is there?', 'How many are there?', 'What does the match have?', 'Who made this game?', 'Who left the match?', 'When is the match out?', 'What is the best bat?', 'Who are the Hawks playing?']],
+];
+
+test('common words are not enough: a question must show that it is about how the match stands', async () => {
+  await store(MATCH);
+  ai.reply = () => replies({ type: 'score' }); // an AI that would call anything a match question
+  for (const [why, questions] of UNRELATED) for (const q of questions) assert.match(await ask(q), why, q);
+  assert.equal(ai.asked.length, 0);
+  // Questions close to these that are about the match.
+  const real: [string, unknown][] = [
+    ['How much did Stone score?', { type: 'player', players: ['Kabir Stone'] }],
+    ['How much do the Hawks need?', { type: 'score', innings: 2 }],
+    ['How much is the run rate?', { type: 'score' }],
+    ['What score is the match on?', { type: 'score' }],
+    ['Is the match live?', { type: 'score' }],
+    ['Is the match over?', { type: 'score' }],
+    ['How many balls are left?', { type: 'score' }],
+    ['Has Vale hit a six?', { type: 'count', what: 'sixes', innings: 1, batter: 'Arjun Vale' }],
+    ['What happened in the match?', { type: 'summary' }],
+  ];
+  for (const [q, want] of real) assert.deepEqual(meanings(q), [want], q);
+});
+
+/** Every reply of the one test with the real model, gpt-oss-120b on 24 Dec 2026, as it came. It got 15 of 17 right and did not pass: see DESIGN.md. */
+const REAL_REPLIES: [string, object][] = [
+  ['How are the Hawks doing?', { type: 'summary', innings: 2 }],
+  ['How is it going?', { type: 'summary' }],
+  ['What is happening right now?', { type: 'score' }],
+  ['How did the Kings do?', { type: 'summary', innings: 1 }],
+  ['Tell me about the match', { type: 'summary' }],
+  ['Tell me about the Hawks', { type: 'summary', innings: 2 }],
+  ['How is the second innings going?', { type: 'score', innings: 2 }],
+  ['How are both teams doing?', { type: 'summary' }],
+  ['Who is the best player?', { type: 'top', what: 'runs' }],
+  ['Who is the best player for the Kings?', { type: 'top', innings: 1, what: 'runs' }],
+  ['Who has been the best in the match?', { type: 'top', what: 'runs' }],
+  ['Who are the top 3 players?', { type: 'top', limit: 3, what: 'runs' }],
+  ['Who is the best player in the last 5 overs?', { type: 'top', innings: 'now', overs: 'last 5', what: 'runs' }],
+  ['How much is the match?', { type: 'score' }],
+  ['What is the match on?', { type: 'summary' }],
+  ['What is the biggest game?', { type: 'cannot_answer' }],
+  ['Is everyone there?', { type: 'cannot_answer' }],
+];
+
+test('the real AI replies of 24 Dec 2026: the good ones still give an answer, and its two mistakes cannot happen again', async () => {
+  await store(MATCH);
+  const [fine, neverAsked] = [REAL_REPLIES.slice(0, 13), REAL_REPLIES.slice(13)];
+  for (const [q, reply] of fine) {
+    forget(); // the limit is 8 a minute
+    ai.reply = () => replies(reply);
+    assert.equal(await ask(q), answer(reply as never, MATCH), q);
+  }
+  assert.deepEqual(ai.asked.map((a) => a.text), fine.map(([q]) => q));
+  ai.asked = [];
+  forget();
+  // The first two were its mistakes: it called them score and summary.
+  assert.deepEqual(neverAsked.map(([q]) => q), ['How much is the match?', 'What is the match on?', 'What is the biggest game?', 'Is everyone there?']);
+  for (const [q, reply] of neverAsked) {
+    ai.reply = () => replies(reply);
+    assert.match(await ask(q), /^I can't answer that/, q);
+  }
+  assert.equal(ai.asked.length, 0);
+});
+
+test('the teams, the players and who is still in come from the match itself, without the AI', async () => {
+  const [kings, hawks] = TEAMS.map((t) => `${t.name}: ${t.players.slice(0, -1).join(', ')} and ${t.players.at(-1)}.`) as [string, string];
+  const same: [string, string][] = [
+    ...['What are the teams?', 'Which teams are there in the match?', 'What teams are playing?', 'Which two teams are playing?', 'Name the teams', 'What are the team names?'].map((q) => [q, 'The teams are Coastal Kings and Highland Hawks.'] as [string, string]),
+    ...['Who are the players?', 'Who is playing?', 'List the players', 'What is the lineup?'].map((q) => [q, `${kings} ${hawks}`] as [string, string]),
+    ...['Who are the Hawks players?', 'Who is there in the Hawks team?', 'Who is playing for the Hawks?', 'Hawks playing 11'].map((q) => [q, hawks] as [string, string]),
+    ...['Who is in the Kings team?', 'Kings squad'].map((q) => [q, kings] as [string, string]),
+  ];
+  assert.equal(new Set(TEAMS.flatMap((t) => [...t.players])).size, 22);
+  for (const match of [play(), MATCH]) { // the same before the first ball
+    await store(match);
+    for (const [q, want] of same) assert.equal(await ask(q), want, q);
+  }
+
+  const still = ['Who is still in?', "Who's still in?", 'Who is in?', 'Who is still in right now?', 'Which batters are still in?', 'Who is still in for the Kings?'];
+  for (const q of still) assert.equal(await ask(q), 'Coastal Kings are batting and Highland Hawks are bowling. Dev Marlow (8 off 3 balls) is on strike, with Arjun Vale (6 off 3 balls) at the other end. Noah Pillai is bowling.', q);
+  assert.equal(await ask('Who is still in for the Hawks?'), 'That innings is not being played now. Coastal Kings are batting and Highland Hawks are bowling.');
+  assert.equal(say('Who is still in?', play()), 'The match has not started yet, so there are no figures.');
+  assert.match(say('Who is still in?', play(...over('1'), ...allOut)), /^It is the break between innings\. Leo Anand and Max Tiwari will open/);
+  assert.equal(say('Who is still in?', play(...over('1'), ...allOut, '4', '6')), 'Nobody, because the match has finished. Highland Hawks won by 10 wickets.');
+
+  // Nobody else's team, and nobody who is not in the list.
+  for (const q of ['Who are the India players?', 'What are the teams in the IPL?', 'Who are the players for Barcelona?', 'Who is in the Chennai team?', 'Is Kohli in the squad?', 'Is Kohli still in?', 'Is Vale in the Hawks team?', 'Who is still in the world cup?', 'How many players are there?']) {
+    const got = await ask(q);
+    assert.match(got, /^I can't answer that/, q);
+  }
+  assert.equal(ai.asked.length, 0);
+});
+
+test('which innings it is comes from the match state, and how many there are from the rules of the simulator', async () => {
+  ai.reply = () => replies({ type: 'score' });
+  const asked = ['Which innings is it', 'What innings is it', 'Which innings is this', 'What innings is this', 'How many innings are there']
+    .flatMap((q) => ['', ' now', ' right now', ' in the match', ' in this match'].map((end) => `${q}${end}?`));
+  const end = (...second: Result[]) => play(...over('1'), ...allOut, ...second); // the Kings are all out for 6
+  const stages: [ReturnType<typeof play>, string][] = [
+    [play(), 'It has not started yet.'],
+    [play('wide'), 'This is the first: Coastal Kings are batting.'],
+    [MATCH, 'This is the first: Coastal Kings are batting.'],
+    [end(), 'It is the break between them.'],
+    [end('4'), 'This is the second: Highland Hawks are batting.'],
+    [end('4', '6'), 'Both are over. Highland Hawks won by 10 wickets.'],
+    [end('4', ...allOut), 'Both are over. Coastal Kings won by 2 runs.'],
+    [end(...over('1'), ...allOut), 'Both are over. The match was tied.'],
+  ];
+  for (const [match, now] of stages) {
+    await store(match);
+    for (const q of asked) assert.equal(await ask(q), `A match has two innings, one for each team. ${now}`, q);
+  }
+  assert.equal(ai.asked.length, 0);
+
+  // The simulator itself plays two innings and then starts the next match, after all 20 overs and after ten wickets.
+  for (const whole of [play(...Array<Result>(240).fill('1')), play(...allOut, ...allOut)]) {
+    assert.deepEqual([...new Set(whole.balls.map((b) => `${b.loop} ${b.innings}`))], ['1 1', '1 2']);
+    assert.deepEqual([whole.state.loop, whole.state.innings], [2, 1]);
+  }
+
+  // Only the whole question counts. Anything more is refused, or keeps the meaning it had.
+  for (const q of ['Which innings is the best?', 'Which innings is it on TV?', 'Which innings is it for India?', 'Which innings is it and who won?', 'How many innings are there in the world cup?', 'How many innings are there in a test?', 'How many innings are there in cricket?', 'How many are there?', 'What is it?']) assert.equal(typeof meanings(q), 'string', q);
+  assert.deepEqual(meanings('Which innings is Vale in?'), [{ type: 'player', players: ['Arjun Vale'] }]);
+  assert.deepEqual(meanings('Summarise the first innings'), [{ type: 'summary', innings: 1 }]);
+  assert.deepEqual(meanings('Who is the top scorer in the second innings?'), [{ type: 'top', what: 'runs', innings: 2 }]);
+  assert.deepEqual(meanings('How many sixes in this innings?'), [{ type: 'count', what: 'sixes', innings: 'now' }]);
+});
+
 test('no unknown word can be dropped, wherever it stands', () => {
-  const good = ['Who is the top scorer?', 'Sixes by Vale in the last 3 overs?', "Hawks' best bowler?", 'What happened in over 5?', 'How many wickets have fallen?', VAGUE, 'Vale v Stone', 'biggest partnership', 'What is the score?'];
+  const good = ['Who is the top scorer?', 'Sixes by Vale in the last 3 overs?', "Hawks' best bowler?", 'What happened in over 5?', 'How many wickets have fallen?', VAGUE, 'Vale v Stone', 'biggest partnership', 'What is the score?', 'What are the teams?', 'Who are the Hawks players?', 'Who is still in?'];
   for (const q of good) {
     const words = q.split(' ');
     for (const extra of ['Kohli', 'Australia', 'powerplay', '2011', '50', 'zxq', 'என்']) {

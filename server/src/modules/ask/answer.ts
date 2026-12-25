@@ -18,7 +18,11 @@ const figures = (b: Bowling) => `${b.wickets}/${b.runs} in ${oversFrom(b.legal)}
 const howOut = (i: Innings, b: Ball) => (b.result === 'runout' ? 'run out' : `${b.result} (bowler ${bowlerName(i, b.bowler)})`);
 
 export function answer(r: Real, { state, balls }: Snapshot): string {
+  // Who plays is fixed before the first ball, so these need no balls.
+  if (r.type === 'teams') return `The teams are ${list(TEAMS.map((t) => t.name))}.`;
+  if (r.type === 'squads') return TEAMS.filter((_, i) => !r.team || r.team === i + 1).map((t) => `${t.name}: ${list([...t.players])}.`).join(' ');
   const latest = balls.at(-1);
+  if (!latest && r.type === 'innings') return 'A match has two innings, one for each team. It has not started yet.';
   if (!latest) return 'The match has not started yet, so there are no figures.';
   const of = (i: Innings) => balls.filter((b) => b.innings === i);
   const finished = state.loop !== latest.loop;
@@ -150,6 +154,7 @@ export function answer(r: Real, { state, balls }: Snapshot): string {
   }
 
   switch (r.type) {
+    case 'innings': return `A match has two innings, one for each team. ${finished ? `Both are over. ${status()}` : !started(state.innings) ? 'It is the break between them.' : `This is the ${state.innings === 1 ? 'first' : 'second'}: ${team(state.innings)} are batting.`}`;
     case 'score': return score(r);
     case 'top': return top(r);
     case 'count': return count(r);
@@ -217,8 +222,7 @@ export function answer(r: Real, { state, balls }: Snapshot): string {
 export function partialAnswer(readings: Real[], match: Snapshot): string {
   if (!match.balls.length) return answer({ type: 'score' }, match);
   const first = readings[0]!;
-  const who = first.type === 'count' ? (first.batter ?? first.bowler) : undefined;
   const overs = 'overs' in first ? first.overs : undefined;
-  const parts: Real[] = who ? [{ type: 'player', players: [who] }] : overs ? [{ type: 'over', overs, innings: 'innings' in first ? first.innings : 'now' }] : [{ type: 'score' }, { type: 'top', what: 'runs' }];
+  const parts: Real[] = overs ? [{ type: 'over', overs, innings: 'innings' in first ? first.innings : 'now' }] : [{ type: 'score' }, { type: 'top', what: 'runs' }];
   return `This is only a partial answer, because your question can mean more than one thing. ${parts.map((p) => answer(p, match)).join(' ')} You can ask more exactly, for example: How many dot balls has Eli Sharda bowled? Who has the most wickets?`;
 }

@@ -52,9 +52,10 @@ UPDATE balls SET text = NULL WHERE sentence_id = 123;
 `POST /api/matches/:id/ask` with `{"question": "Who is the top scorer?"}` gives `{"answer": "..."}`. No login is needed.
 
 **The AI never gives a figure or writes an answer.** Our code reads the question, and refuses it if there is a word, name or number
-it does not know, so a condition can never be ignored in silence. When the words fit more than one meaning, `gpt-oss-120b` picks one
-of the meanings our code found. Our code then works out the figures from the stored balls and writes the answer. A clear question
-never needs the AI. When the AI cannot be asked, an unclear question gets an answer that says it is only partial.
+it does not know, so a condition can never be ignored in silence. It asks back when only the person can say what was meant, such as
+wickets taken or lost. For questions about how the match is going or who the best player is, `gpt-oss-120b` picks one
+of the meanings our code found. Our code then works out the figures from the stored balls and writes the answer. A clear question,
+such as the top scorer, the teams or which innings it is, never needs the AI. When the AI cannot be asked, an unclear question gets an answer that says it is only partial.
 [DESIGN.md](DESIGN.md) lists the supported questions, the limits and the trade-offs.
 
 While changing the web app, also run `npm run dev:web` and open http://localhost:5173 to see edits at once.
@@ -113,7 +114,7 @@ posted. Nothing is ever posted unchecked.
 | WebSocket feed and full replay | Done, load tested locally, not yet on a live link |
 | Web app: scoreboard, ball feed, commentary, reconnecting | Done |
 | Fan chat, 5 messages per 10 seconds, every message checked by AI before it is posted | Done, see the limits below |
-| Ask the match | Done, tested with a fake AI only. Not yet checked with the real model |
+| Ask the match | Built. **Its one test with the real AI did not pass:** 15 of 17 replies were right, but only 2 of 4 for questions the data cannot answer. Our code now refuses those four itself, tested with a fake AI only. See [DESIGN.md](DESIGN.md) |
 | Scorecard screen | Not started. Its calculations are done and used by Ask the match |
 
 ## Roadmap
@@ -131,5 +132,5 @@ posted. Nothing is ever posted unchecked.
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web app and tests |
 | 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences ahead of play, each checked by our code before it was saved |
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Ask the match, the scorecard calculations and the shared visitor limits, with their tests |
-| 24 Dec 2026 | Groq, `gpt-oss-120b` | Picks the meaning of an unclear question in Ask the match, while the app runs |
+| 24 Dec 2026 | Groq, `gpt-oss-120b` | Picks the meaning of an unclear question in Ask the match, while the app runs. One test of 17 questions: 15 right, not passed |
 | 23 Dec 2026 | Groq, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b` | Check chat messages for abuse while the app runs |

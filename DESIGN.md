@@ -7,6 +7,7 @@ question ─► limits ─► one read of the match ─► understand() ─► o
                                                   │              ▲
                                                   ├─ several ─► choose() ─► AI picks one ─┘
                                                   │                 └─ no usable reply ─► partial answer
+                                                  ├─ taken or lost, bowled or faced ─► asks back, without AI
                                                   └─ none ─► refusal
 ```
 
@@ -21,6 +22,15 @@ question ─► limits ─► one read of the match ─► understand() ─► o
 forget the rest. So every word must be on a list, and every name, number and over must end up in the meaning. One unknown word
 means a refusal. The AI's reply must be equal to a meaning our code offered, otherwise it is thrown away.
 
+**Common words are not enough.** "How much is the match?" has only words we know, and is not about the match. So a question must show that
+it asks how things stand: "how are the Hawks doing", "what is happening", "tell me about the match". Without that it is refused, and no
+meaning is offered that the AI could choose. Prices, TV channels and the rules of cricket get a refusal that says so. The same goes for cricket
+words in their everyday meaning, such as who "made" the game. The AI is now asked in two cases only: how the match or a team is doing, and
+who the best player is.
+
+**Some questions only the person asking can settle.** "Wickets for Hawks" can be wickets taken or lost, and "dots by Sharda" can be bowled
+or faced. The answer then asks which one is meant. No figure is given and the AI is not asked, because it could only guess.
+
 **The price of that.** Fair questions in unusual words are refused, and the AI does less than it could. The list is easy to extend.
 This was chosen because a refusal is better than a confident answer to another question.
 
@@ -29,7 +39,7 @@ This was chosen because a refusal is better than a confident answer to another q
 | Type | Example |
 |---|---|
 | `score` | What is the score? How many runs do Hawks need? Who won? What was the score after 5 overs? |
-| `at_crease` | Who is batting? Who is bowling? |
+| `at_crease` | Who is batting? Who is bowling? Who is still in? |
 | `over` | What happened in over 5? In the last 3 overs? |
 | `ball` | What happened on ball 5.3? On the last ball? |
 | `wickets` | Who got out? How did the last wicket fall? |
@@ -38,6 +48,9 @@ This was chosen because a refusal is better than a confident answer to another q
 | `count` | Runs, fours, sixes, boundaries, dot balls, wickets, extras, wides, no-balls, byes or leg byes, for the match, an innings, some overs, a batter, a bowler, or a batter against a bowler |
 | `partnership` | Current partnership? Biggest partnership? |
 | `summary` | Summarise the first innings |
+| `innings` | Which innings is it? How many innings are there? |
+| `teams` | What are the teams? |
+| `squads` | Who are the players? Who is in the Hawks team? |
 | `cannot_answer` | Only for the AI, when none of the meanings fits |
 
 ### Not supported, and refused
@@ -45,6 +58,8 @@ This was chosen because a refusal is better than a confident answer to another q
 - Other matches, earlier matches, teams, tournaments and years. Only the match on the screen is covered.
 - Fielders and catchers, ball speed, shots, weather, pitch, toss, captains: they are not recorded.
 - Reasons, predictions and opinions.
+- Prices, tickets, TV channels, streaming, and the rules of cricket.
+- The name of the match, and who a team plays against. The match knows these, but no answer is written yet.
 - Two questions in one, "he" or "they", and questions in languages other than English.
 - Unclear or misspelled player names. It asks "Did you mean ...?" and never answers for somebody else.
 - Phases such as "powerplay" and milestones such as "century".
@@ -79,6 +94,25 @@ They follow the simulator, which is simpler than real cricket.
   AI budget than saving by question alone, although the meaning of a question does not depend on the ball.
 - Limits are counted in the memory of one server. A restart forgets them, and then Groq's own 429 is what stops requests.
 - The database connection is given back before the AI is asked. The answer describes the match at the moment of that read.
+
+### Test with the real AI, 24 Dec 2026: not passed
+
+One run with `gpt-oss-120b`: 17 requests, no second tries. The pass marks were fixed before it and every group had to reach its own.
+
+| Group | Right | Needed | |
+|---|---|---|---|
+| A. How the match stands | 8 of 8 | 7 | Pass |
+| B. Best player | 5 of 5 | 4 | Pass |
+| D2. Not in the data | **2 of 4** | 3 | **Fail** |
+| **All AI replies** | **15 of 17** | every group | **Not passed** |
+
+- It took "How much is the match?" for the score and "What is the match on?" for a summary. It never made up a figure.
+- For "best player" it always chose the most runs, never the bowling.
+- Median reply 555 ms, slowest 788 ms. 6,107 tokens in all.
+
+**What changed after it:** our code now refuses all four D2 questions, so the AI is not asked. The 17 replies are kept as a test in
+`tests/ask.test.ts`. **The changed code has not been tested with the real AI**, so this is still the only real result, and it is a fail.
+Seventeen questions show that a problem exists, not how often it happens.
 
 ## Who a visitor is
 

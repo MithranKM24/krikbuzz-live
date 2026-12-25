@@ -23,6 +23,9 @@ export const reading = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('count'), innings, overs: overs.optional(), what: z.enum(WHAT), batter: player.optional(), bowler: player.optional() }),
   z.strictObject({ type: z.literal('partnership'), innings, which: z.enum(['current', 'best']) }),
   z.strictObject({ type: z.literal('summary'), innings }),
+  z.strictObject({ type: z.literal('innings') }),
+  z.strictObject({ type: z.literal('teams') }),
+  z.strictObject({ type: z.literal('squads'), team: z.union([z.literal(1), z.literal(2)]).optional() }),
   z.strictObject({ type: z.literal('cannot_answer') }),
 ]);
 export type Reading = z.infer<typeof reading>;
@@ -33,6 +36,9 @@ const REFUSALS = {
   elsewhere: "I can't answer that. I only know the match being played here, Coastal Kings v Highland Hawks, and nothing about other matches, teams, tournaments or years.",
   fielders: "I can't answer that. Fielders are not recorded in this match's data, only how a batter was out and who was bowling.",
   unrecorded: "I can't answer that. The data holds the result of each ball, not things like speed, shots, weather, the pitch or the people around the match.",
+  price: "I can't answer that. This match's data has no prices or tickets.",
+  channel: "I can't answer that. This match's data does not say which TV channel or app shows the match.",
+  rules: "I can't answer that. I report on this match, and don't explain cricket or its rules.",
   why: "I can't answer that. The data records what happened, not why.",
   future: "I can't answer that. I only report what has happened and don't make predictions.",
   opinion: "I can't answer that. I give figures, not opinions. You can ask for a player's figures.",
@@ -46,9 +52,9 @@ const REFUSALS = {
 } as const;
 const HELP = ' You can ask: What is the score? Who is the top scorer? How many sixes has Kabir Stone hit? What happened in over 5?';
 
-/** `readings` holds more than one when the words fit several meanings. */
+/** `readings` holds more than one when the words fit several meanings. `refusal` is also used to ask back what was meant. */
 export type Understood = { refusal: string } | { readings: Real[] };
-const refuse = (why: keyof typeof REFUSALS) => ({ refusal: REFUSALS[why] + (['elsewhere', 'english', 'unclear', 'number'].includes(why) ? HELP : '') });
+const refuse = (why: keyof typeof REFUSALS) => ({ refusal: REFUSALS[why] + (['elsewhere', 'price', 'channel', 'rules', 'english', 'unclear', 'number'].includes(why) ? HELP : '') });
 
 export const cannotAnswer = refuse('unclear').refusal;
 
@@ -72,11 +78,16 @@ function apart(a: string, b: string) {
   return [[1, 1], [1, 0], [0, 1]].some(([x, y]) => a.slice(i + x!) === b.slice(i + y!)) ? 1 : 2;
 }
 
-// What each word allows the question to be about. A word that fits every type says nothing by itself.
-const ALL = ['score', 'at_crease', 'over', 'ball', 'wickets', 'top', 'player', 'count', 'partnership', 'summary'] as const;
+// What each word allows the question to be about. The words of the first two lists say nothing by themselves.
+const FIGURES = ['score', 'at_crease', 'over', 'ball', 'wickets', 'top', 'player', 'count', 'partnership', 'summary'] as const;
+const ALL = [...FIGURES, 'teams', 'squads'] as const;
 const WORDS = new Map<string, readonly Real['type'][]>();
 const allow = (types: readonly Real['type'][], words: string) => { for (const w of words.split(' ')) WORDS.set(w, types); };
-allow(ALL, 'a an the is are was were has have had been be being do does did done of in on at for by from with so far now currently current right live what whats who whos which how many much number total any all this match game me about going doing performing performed well still yet already just team teams side sides player players it there innings happening everyone');
+allow(ALL, 'a an the is are was were of in for from now currently current what whats who whos which all this match game team teams side sides player players there');
+allow(FIGURES, 'has have had been be being do does did done on at by with so far live how many much number total any me about going doing performing performed well still yet already just it innings happening everyone');
+allow(['teams', 'squads'], 'name names list');
+allow(['squads'], 'squad squads lineup');
+allow(['teams', 'squads', 'player'], 'playing plays');
 allow(['score', 'count', 'top', 'player', 'partnership'], 'score scored scoring scores make made');
 allow(['top'], 'scorer scorers taker takers');
 allow(['top', 'partnership'], 'top most highest best biggest largest');
@@ -110,6 +121,8 @@ const METRICS: Record<string, What> = {
 };
 
 const REASONS: [RegExp, keyof typeof REFUSALS][] = [
+  [/^(?!.*\b(runs?|overs?|wickets?|bowl\w*)\b).*\b(prices?|priced|pricing|costs?|fees?|tickets?|pay|paying|payment|buy|book|booking|rupees?|rs|inr|dollars?)\b/, 'price'],
+  [/\b(tv|television|channels?|stream\w*|broadcast\w*|telecast\w*|hotstar|youtube|radio|watch)\b|\bwhere\b.*\bon\b/, 'channel'],
   [/\b(why|reasons?|because|how come)\b/, 'why'],
   [/\b(will|would|wont|predict\w*|predictions?|chances?|probability|probably|likely|going to|gonna|odds|bet|should|can|could|might|next|tomorrow)\b/, 'future'],
   [/\b(better|worse|good|bad|great|greatest|favou?rite|think|opinions?|deserves?|goat|legend)\b/, 'opinion'],
@@ -117,6 +130,7 @@ const REASONS: [RegExp, keyof typeof REFUSALS][] = [
   [/\b(speed|fast|faster|fastest|pace|spin|spinners?|swing|length|yorkers?|shots?|pitch|weather|rain|toss|venue|stadium|captains?|umpires?|coach|reviews?|crowd|injur\w*|age|old)\b/, 'unrecorded'],
   [/\b(1[89]|20)\d\d\b|\b(world ?cup|ipl|psl|bbl|wpl|ashes|t20i?s?|odis?|tests?|tournaments?|leagues?|cups?|trophy|series|seasons?|career|history|ever|all time|records?|yesterday|today|year|years|month|week|(last|previous|other|another|earlier|past) (match|game|matches|games|time))\b/, 'elsewhere'],
   [/\b(india|indian?s?|australia|england|pakistan|bangladesh|sri lanka|afghanistan|new zealand|south africa|west indies|ireland|zimbabwe|nepal|scotland|netherlands|chennai|mumbai|bangalore|bengaluru|kolkata|delhi|punjab|rajasthan|hyderabad|gujarat|lucknow|csk|rcb|kkr|srh)\b/, 'elsewhere'],
+  [/^(?!.*\bhow much\b).*\b(whats?|is|are|was|does|in) an? /, 'rules'], // "a six" is any six, and this match has "the last six" or "a six by Vale"
   [/\b(he|she|him|her|his|they|them|their|that|those|these)\b/, 'alone'],
 ];
 
@@ -132,6 +146,14 @@ export function understand(question: string): Understood {
   };
   take('(?:can|could|would|will) (?:you|i|we) (?:please )?(?:tell|show|give|say|know|get|see|have)(?: me| us)?|(?:please )?(?:tell|show|give) (?:me|us)|let me know|do you know|i want to know|please|thanks|thank you|hi|hello|hey');
   for (const [rx, why] of REASONS) if (rx.test(text)) return refuse(why);
+
+  // Only as the whole question, so that no other question with "innings" in it is read differently.
+  if (/^ (?:(?:which|what) innings is (?:it|this)|how many innings are there)(?: right now| now| in (?:the|this) match)? $/.test(text)) return { readings: [{ type: 'innings' }] };
+  take('right now', () => 'now');
+  take('(?:playing|starting) (?:11|xi|eleven)|line up|lineups', () => 'lineup');
+  take('(?:the )?(?:two|2) (teams|sides)', (w) => w);
+  // "Who is still in" is about the crease, and "who is still in the squad" is not.
+  take('(whos?|which (?:players|batters|batsmen))(?: is| are)? (?:still )?in(?=(?: now| currently| for (?:the )?(?:coastal |highland )?(?:kings|hawks))*[ |]*$)', () => 'who notout');
 
   // Players. A first name with another player's surname is nobody. "Max" alone is an ordinary word.
   for (const [i, p] of PLAYERS.entries()) take(p.parts.join(' '), () => `@p${i}_`);
@@ -199,6 +221,7 @@ export function understand(question: string): Understood {
   if (metrics.length > 1) return refuse('one');
   const metric = metrics[0];
   const allowed = ALL.filter((t) => words.every((w) => WORDS.get(w)!.includes(t)));
+  const saysNothing = (w: string) => FIGURES.every((t) => WORDS.get(w)!.includes(t));
 
   /** The innings in which this team bats, or bowls. undefined when the question does not say. Sets `clash` when it cannot be. */
   const inningsFor = (side: 'bat' | 'bowl', who = team) => {
@@ -211,6 +234,14 @@ export function understand(question: string): Understood {
   const people = named.length + opponents.length;
   /** Nothing was recognised that this type has no place for. */
   const only = (...used: string[]) => Object.entries({ people: people > 0, over: over !== undefined, ball: ball !== undefined, after: after !== undefined, limit: limit !== undefined, last, both }).every(([k, there]) => !there || used.includes(k));
+
+  // Common words alone can ask anything, such as what a ticket costs. So a question must show that it is about how things
+  // stand in the match. It is never enough that no word speaks against it.
+  const asksHowItStands = !has('who whos many much') && (has('how doing going performing performed happening') || / about (?:the |this )?(?:match|game|it|innings|\||@t)/.test(text));
+  if (!people && only('both') && (both || team === undefined) && words.every((w) => saysNothing(w) || ['ball', 'balls', 'bat', 'bats'].includes(w))) {
+    if (/ how much /.test(text)) return refuse('price');
+    if (/^(what|whats|which) .*\bon( now| currently| live)*$/.test(words.join(' ')) && !asksHowItStands && !has('innings')) return refuse('channel');
+  }
 
   const counts = (what: What): Real[] => {
     if (!only('people', 'over') || people > 2 || named.length > 2) return [];
@@ -258,31 +289,47 @@ export function understand(question: string): Understood {
     if (metric) return (metric === 'wickets' ? !batters : !bowlers && ['runs', 'fours', 'sixes', 'boundaries'].includes(metric)) ? kind(metric as 'runs') : [];
     if (bowlers) return kind('figures');
     if (batters || has('score scored scores')) return kind('runs');
-    return [...kind('runs'), ...kind('figures')];
+    return has('who whos player players') ? [...kind('runs'), ...kind('figures')] : []; // "the biggest game" is no player
   };
 
-  // The first that fits, in this order. Only `counts` and `tops` can give two, when the words leave it open.
+  // Some cricket words have an everyday meaning too: who "made" the game, who "left", which "bat" to buy, when a match is "out".
+  const who = has('who whos');
+  const aboutTheScore = who ? has('need needs needed require required chase chasing win winning won winner lose losing lost ahead leading tied')
+    : has('score scored scoring scores make made need needs needed require required target chase chasing win winning won winner lose losing lost ahead tied result left remaining status rate leading over overs') || (has('ball balls') && has('many number which')) || / is (?:the |this )?(?:match|game|it) (?:still )?(?:on|live)(?: now| currently)* *$/.test(text);
+  const aboutWickets = has('wicket wickets dismissed dismissal dismissals fell fallen') || (has('out') && (who || has('get got') || team !== undefined));
+  if (has('bat bats') && has('what whats which')) return refuse('unclear');
+
+  // The first that fits, in this order. `counts` and `tops` can give two, when the words leave it open.
   const asks = has('who whos which when') || (has('what whats') && metric === 'wickets' && !has('number total'));
-  const options: [Real['type'], () => Real[] | false][] = [
+  const options: [(typeof ALL)[number], () => Real[] | false][] = [
+    ['squads', () => !when && !role && only('both') && (has('players squad squads lineup') || / whos? (?:is |are |now |currently |all )*(?:playing|plays)(?! (?:the )?@t)/.test(text) || / whos? .*\bin (?:the |this )?(?:@t\d_|team|side)/.test(text)) && make({ type: 'squads', team: team === undefined ? undefined : ((team + 1) as 1 | 2) })],
+    ['teams', () => !when && !role && only('both') && team === undefined && (has('teams sides') || (has('team') && has('name names'))) && make({ type: 'teams' })],
     ['ball', () => ball !== undefined && only('ball') && !metric && make({ type: 'ball', ball, innings: inningsFor('bat') ?? 'now' })],
-    ['top', () => has('top most highest best biggest largest leading scorer scorers taker takers') && !has('partnership partnerships stand pair winning team teams side sides') && tops()],
+    ['top', () => (has('top most highest best biggest largest leading scorer scorers taker takers') || (has('who whos') && has('well') && has('doing performing'))) && !has('partnership partnerships stand pair winning team teams side sides') && tops()],
     ['partnership', () => has('partnership partnerships stand together pair') && only() && make({ type: 'partnership', which: has('top highest best biggest largest most') ? 'best' : 'current', innings: inningsFor('bat') ?? (has('top highest best biggest largest most') ? undefined : 'now') })],
     ['count', () => metric !== undefined && !asks && counts(metric)],
-    ['wickets', () => (last || has('wicket wickets out dismissed dismissal dismissals fell fallen')) && !has('many much number') && only('last') && make({ type: 'wickets', which: last ? 'last' : 'all', innings: inningsFor(has('taken took take takes') ? 'bowl' : 'bat') ?? 'now' })],
+    ['wickets', () => (last || aboutWickets) && !has('many much number') && only('last') && make({ type: 'wickets', which: last ? 'last' : 'all', innings: inningsFor(has('taken took take takes') ? 'bowl' : 'bat') ?? 'now' })],
     ['at_crease', () => has('crease facing strike striker middle notout batter batters batsman batsmen bat bats batting bowler bowlers bowl bowls bowling') && !metric && only() && make({ type: 'at_crease', innings: inningsFor(has('bowler bowlers bowl bowls bowling') ? 'bowl' : 'bat') })],
     ['over', () => over !== undefined && only('over') && make({ type: 'over', overs: over, innings: inningsFor('bat') ?? 'now' })],
     ['player', () => named.length > 0 && !opponents.length && named.length <= 2 && only('people') && !when && !role && (team === undefined || named.every((p) => p.team === team)) && (!metric || metric === 'runs' || metric === 'wickets') && make({ type: 'player', players: named.map((p) => p.name) })],
-    ['score', () => (after !== undefined || has('score scored scoring scores make made need needs needed require required target chase chasing win winning won winner lose losing lost ahead tied result left remaining status rate leading over overs ball balls')) && only('after', 'both') && (!metric || metric === 'runs' || metric === 'wickets') && make({ type: 'score', after, innings: inningsFor('bat') ?? (after ? 'now' : undefined) })],
+    ['score', () => (after !== undefined || aboutTheScore) && only('after', 'both') && (!metric || metric === 'runs' || metric === 'wickets') && make({ type: 'score', after, innings: inningsFor('bat') ?? (after ? 'now' : undefined) })],
     ['summary', () => (has('happened summary summarise summarize recap overview stats statistics')) && only('both') && make({ type: 'summary', innings: inningsFor('bat') })],
   ];
   for (const [type, options_] of options) {
     if (!allowed.includes(type)) continue;
     const found = options_();
     if (clash) return refuse('clash');
+    if (found && found.length > 1 && metric && type === 'count') {
+      // Two counts of the same thing, as in "wickets for Hawks". Only the person asking knows which, so nobody guesses, not even the AI.
+      const who = (named[0] ?? opponents[0] ?? TEAMS[team!])!.name;
+      const thing = { dots: 'dot balls', noballs: 'no-balls', legbyes: 'leg byes' }[metric as string] ?? metric;
+      const [one, two] = metric === 'wickets' ? ['taken', 'lost'] : ['bowled', 'faced'];
+      return { refusal: `Do you mean ${thing} ${one} by ${who}, or ${thing} ${two} by ${who}? Please ask again with the word "${one}" or "${two}".` };
+    }
     if (found && found.length) return { readings: found };
   }
-  // Nothing but general words, such as "how are the Hawks doing": it could be any of these.
-  if (allowed.length === ALL.length && words.length >= 2 && only('both') && !role) {
+  // Such as "how are the Hawks doing": it could be any of these.
+  if (asksHowItStands && words.every(saysNothing) && words.length >= 2 && only('both') && !role) {
     const scope = both ? undefined : inningsFor('bat');
     const list = [make({ type: 'score', innings: scope }), make({ type: 'summary', innings: scope }), make({ type: 'top', what: 'runs', innings: scope })];
     if (!when) list.push(make({ type: 'top', what: 'figures', innings: both ? undefined : inningsFor('bowl') }));
