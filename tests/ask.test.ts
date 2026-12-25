@@ -489,12 +489,23 @@ test('a limit, an error or silence at Groq: a partial answer at once, and nobody
   assert.ok(Date.now() - start < 4_000);
 });
 
-test('100 different questions at once: all answered, never more than three at Groq', async () => {
+test('100 different questions at once: all answered, never more than three at Groq', { timeout: 60_000 }, async (t) => {
   await store(MATCH);
   let now = 0;
   let most = 0;
-  ai.reply = async (_m, _t, m) => { most = Math.max(most, ++now); await sleep(100); now--; return replies(m![0]); };
-  const answers = await Promise.all(Array.from({ length: 100 }, (_, i) => ask(i % 2 ? `${VAGUE}${'?'.repeat(i)}` : `What is the score${'?'.repeat(i)}`)));
+  let answered = 0;
+  // Nobody gets a reply from Groq before each of the 100 is either answered or waiting there. So no place gets free early,
+  // however slow the computer is, and every question that the limit should stop has met it. The 4 s for Groq do not run meanwhile.
+  t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+  const all = Promise.withResolvers<void>();
+  const arrived = () => { if (answered + now === 100) all.resolve(); };
+  ai.reply = async (_m, _t, m) => { most = Math.max(most, ++now); arrived(); await all.promise; now--; return replies(m![0]); };
+  const answers = await Promise.all(Array.from({ length: 100 }, async (_, i) => {
+    const got = await ask(i % 2 ? `${VAGUE}${'?'.repeat(i)}` : `What is the score${'?'.repeat(i)}`);
+    answered++;
+    arrived();
+    return got;
+  }));
   assert.equal(answers.filter((a) => a === answers[0]).length, 50);
   assert.equal(most, 3);
   assert.equal(ai.asked.length, 3);

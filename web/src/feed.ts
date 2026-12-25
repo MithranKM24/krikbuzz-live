@@ -18,6 +18,7 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
   let seq = -1; // the last ball we have
   let failures = 0;
   let arrived: LiveBall[] = [];
+  let fromFirst = false; // what arrives next replaces what is on the screen
   type Timer = ReturnType<typeof setTimeout>;
   let retry: Timer | undefined, reload: Timer | undefined, silence: Timer | undefined, draw: Timer | undefined;
 
@@ -61,17 +62,24 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
 
   async function connect() {
     drop();
-    let newest: number;
-    try {
-      const res = await fetch(`${origin}/api/matches`, { signal: AbortSignal.timeout(8_000) });
+    const load = async (path: string) => {
+      const res = await fetch(`${origin}/api/matches${path}`, { signal: AbortSignal.timeout(8_000) });
       if (!res.ok) throw new Error(String(res.status));
-      const match = (await res.json()).matches[0];
+      return res.json();
+    };
+    try {
+      let { firstSeq: first, lastSeq: newest } = (await load('')).matches[0];
+      // With its last ball a match is over for the server, but it is the one to show until the next one has a ball.
+      // shortcut: 400 balls always reach back to its start, because a match has at most about 260. More overs would need more.
+      if (newest && first > newest && seq < newest) {
+        const { balls }: { balls: LiveBall[] } = await load(`/demo/balls?since=${Math.max(0, newest - 400)}`);
+        first = balls.find((b) => b.match === balls.at(-1)!.match)!.seq;
+      }
       if (stopped) return;
-      newest = match.lastSeq;
-      if (seq > newest || seq < match.firstSeq - 1) { // first visit, or a new match began while we were away
-        seq = match.firstSeq - 1;
+      if (seq > newest || seq < first - 1) { // first visit, or a new match began while we were away
+        seq = first - 1;
         arrived = [];
-        if (feed.balls.length) show({ balls: [] });
+        fromFirst = true;
       }
     } catch {
       return again();
@@ -102,7 +110,10 @@ export function followMatch(origin: string, onChange: (feed: Feed) => void, sile
         draw = undefined;
         const fresh = arrived;
         arrived = [];
-        if (fresh.length) show({ balls: addBalls(feed.balls, fresh), ...(ws && { status: 'live' }) });
+        if (!fresh.length) return;
+        const shown = fromFirst ? [] : feed.balls;
+        fromFirst = false;
+        show({ balls: addBalls(shown, fresh), ...(ws && { status: 'live' }) });
       }, 30);
     };
   }

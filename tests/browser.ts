@@ -1,37 +1,28 @@
 // Does the match page work in a real browser, on a phone and on a computer, at every stage of a match and after every ball?
 // Usage: npm run test:browser [folder for pictures]. Needs Google Chrome (or CHROME=path). Runs on a database whose name ends in _test, and empties it.
-import { emptyDatabase, startServer } from './setup.ts';
+import { startServer } from './setup.ts';
+import { bowlNow, newDatabaseWith, playMatches, saveBalls } from './seeded.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
-import { batterName, bowl, bowlerName, newMatch, pickResult, type Ball, type State } from '../shared/cricket.ts';
+import { batterName, bowlerName, type Ball } from '../shared/cricket.ts';
 import { oversFrom, perOver, scorecard } from '../shared/scorecard.ts';
-import { applySchema, db, feedDb } from '../server/src/db.ts';
-import { ensureDemoMatch } from '../server/src/modules/feed/bowl.ts';
+import { db, feedDb } from '../server/src/db.ts';
 
 const pictures = process.argv[2];
 if (pictures) mkdirSync(pictures, { recursive: true });
 
-// One whole match by the real rules, always the same one.
-const played: { ball: Ball; next: State }[] = [];
-for (let state = newMatch(1), n = 0; state.loop === 1; state = played.at(-1)!.next) played.push(bowl(state, pickResult(createHash('sha256').update(`browser ${n++}`).digest().readUInt32BE(0) / 2 ** 32)));
+const played = playMatches('browser'); // one whole match, always the same one
 const breakAt = played.findIndex((p) => p.next.innings === 2) + 1;
+const NEVER = 3_600_000; // the match stands still until bowlNow()
 
 /** A server with the first `count` balls of that match already bowled, and the next one due after `firstIn`. */
 async function serverAt(count: number, ballMs: number, firstIn = ballMs) {
-  await emptyDatabase();
-  await applySchema();
-  await ensureDemoMatch();
-  for (const [i, { ball: b }] of played.slice(0, count).entries()) {
-    await db.query(`INSERT INTO balls (match_id, seq, loop, innings, over, ball, striker, non_striker, bowler, result, runs, score, wickets) VALUES ('demo', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [i + 1, b.loop, b.innings, b.over, b.ball, b.striker, b.nonStriker, b.bowler, b.result, b.runs, b.score, b.wickets]);
-  }
-  await db.query(`UPDATE matches SET state = $1, last_seq = $2, next_ball_at = clock_timestamp() + $3 * interval '1 ms' WHERE id = 'demo'`, [played[count - 1]!.next, count, firstIn]);
+  await newDatabaseWith(played.slice(0, count), firstIn);
   return startServer({ BALL_MS: String(ballMs) });
 }
 
@@ -78,13 +69,10 @@ try {
     ['match-over', played.length, /^Match over\. .*Highland Hawks Innings over.*Coastal Kings Innings over/s],
   ];
   for (const [name, balls, expect] of stages) {
-    // The server counts a match as over with its last ball, so only a page that was open then has it. That ball comes live here.
-    const watched = name === 'match-over';
-    server = watched ? await serverAt(balls - 1, 3_600_000, 3_000) : await serverAt(balls, 3_600_000);
+    server = await serverAt(balls, NEVER);
     for (const width of [320, 375, 768, 1200]) {
       await size(width);
-      if (!watched || width === 320) await open();
-      if (watched) await until('the last ball', `/win|tied/.test(document.querySelector('.chase')?.textContent)`);
+      await open(); // in the last stage this is a page opened between two matches
       // With the keyboard only: the arrow key opens the tab, and Tab goes into it.
       await js(`document.querySelector('[role=tab]').click(), document.querySelector('[role=tab]').focus()`);
       await press('ArrowRight');
@@ -169,10 +157,70 @@ try {
     assert.ok(seen.length >= 25 && kinds.size === 2, `${seen.length} balls, innings ${[...kinds]}`);
     console.log(`live: ${seen.length} balls one by one, no ball skipped, through match-innings ${[...kinds].join(' to ')}`);
   }
+
+  // 3. From one match to the next. Every change of the page is kept: how long it was there, and what it said.
+  type Seen = { at: number; empty: boolean; over: boolean; score: string; card: string };
+  const record = () => js(`(() => {
+    [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Scorecard').click();
+    window.seen = [];
+    const look = () => {
+      const t = (s) => document.querySelector(s)?.textContent ?? '';
+      const now = { empty: !t('.board .figures') || !t('.innings tfoot'), over: /win|tied/.test(t('.chase')) && t('.result').startsWith('Match over'), score: t('.board .team') + ' ' + t('.board .score'), card: t('[role=tabpanel]') };
+      const { at, ...before } = window.seen.at(-1) ?? {};
+      if (JSON.stringify(now) !== JSON.stringify(before)) window.seen.push({ at: performance.now(), ...now });
+    };
+    setTimeout(look);
+    new MutationObserver(look).observe(document.querySelector('main'), { subtree: true, childList: true, characterData: true });
+  })()`);
+  const last = played.at(-1)!.ball;
+  /** The finished match with its final score, then the first ball of the next one, and nothing else in between. */
+  const checkChange = async (seen: Seen[]) => {
+    assert.ok(seen.every((s) => !s.empty), 'the page was empty for a moment');
+    const [end, next] = [seen.findIndex((s) => s.over), seen.findIndex((s, i) => !s.over && seen[i - 1]?.over)];
+    assert.ok(end >= 0 && next > end, JSON.stringify(seen.map((s) => [s.over, s.score])));
+    for (const s of seen.slice(end, next)) assert.deepEqual([s.over, s.score], [true, `Highland Hawks ${last.score}/${last.wickets}`]);
+    const { rows: [ball] } = await db.query('SELECT score, wickets FROM balls WHERE loop = 2 ORDER BY seq LIMIT 1');
+    assert.equal(seen[next]!.score, `Coastal Kings ${ball.score}/${ball.wickets}`);
+    assert.match(seen[next]!.card, /^Coastal Kings Batting now.*Highland HawksHighland Hawks have not batted yet\.$/s);
+    return seen[next]!.at - seen[end]!.at;
+  };
+  await size(375);
+  server = await serverAt(played.length - 1, 2_300, NEVER);
+  await open();
+  await record();
+  await saveBalls(played, 2_300, played.length - 1); // the last ball, and the next one after the real wait
+  await sleep(4_000);
+  console.log(`end of a match at the real speed: the finished scorecard stayed ${((await checkChange(await js('window.seen'))) / 1000).toFixed(1)} s, until the first ball of the next match`);
+  await server.kill();
+
+  server = await serverAt(played.length, NEVER);
+  await open();
+  await cdp('Page.reload');
+  await sleep(300);
+  await until('the finished match after a refresh', `/win|tied/.test(document.querySelector('.chase')?.textContent)`);
+  await record();
+  await sleep(200);
+  const { port: samePort } = server;
+  const connections = `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/leaderboard') && e.responseStatus === 200).length`; // the page asks for it on every connection
+  const before = await js<number>(connections);
+  await server.kill();
+  await until('the page notices', `document.querySelector('.status').textContent === 'Reconnecting'`);
+  await picture('match-over-reconnecting');
+  server = await startServer({ BALL_MS: String(NEVER), PORT: String(samePort) });
+  await until('the page is connected again', `${connections} > ${before}`);
+  await bowlNow();
+  await until('the next match', `document.querySelector('.board .team').textContent === 'Coastal Kings'`);
+  await sleep(200);
+  await checkChange(await js('window.seen'));
+  await picture('next-match');
+  await server.kill();
+  console.log('refresh, then a lost connection, both between two matches: the finished scorecard stayed until the next match');
+
   assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION|WebSocket/.test(e)), []); // the server was stopped on purpose
   console.log('no errors in the page');
 } finally {
   chrome.kill();
+  chrome.stderr.destroy(); // Google's updater, which Chrome may start, keeps the other end open long after
   await server?.kill().catch(() => {});
   await Promise.all([db.end(), feedDb.end()]);
   await new Promise((r) => (chrome.exitCode !== null || chrome.signalCode ? r(0) : chrome.once('exit', r)));
