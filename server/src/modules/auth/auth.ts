@@ -63,7 +63,7 @@ export const requireAdmin: RequestHandler = async (req, res, next) => {
 };
 
 const failures = new Limiter(5, 15 * 60_000);
-export const signups = new Limiter(10, 60 * 60_000);
+export const signups = new Limiter(100, 60 * 60_000);
 
 /** Every attempt counts, also a refused one. app.ts runs this before the body is read, so broken JSON counts too. */
 export const limitSignups: RequestHandler = (req, _res, next) => {

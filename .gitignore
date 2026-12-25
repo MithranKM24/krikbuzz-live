@@ -7,3 +7,9 @@ dist/
 *.log
 .DS_Store
 backups/
+backup.sql
+*.dump
+*.pem
+.claude/
+.vscode/
+coverage/

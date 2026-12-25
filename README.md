@@ -69,6 +69,8 @@ Tested on macOS. The commands need a Unix shell, so on Windows use WSL. Linux an
 # On a Mac with Homebrew, first put PostgreSQL on the PATH:
 export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
 
+git clone https://github.com/MithranKM24/krikbuzz-live.git
+cd krikbuzz-live
 npm install
 npm run db              # starts a private PostgreSQL on port 5433, with its data in .pgdata
 cp .env.example .env    # then fill in JWT_SECRET and MATCH_SECRET, see below
@@ -213,15 +215,15 @@ npm run check:release   # is the commentary complete, and saved from the AI? Nee
 
 ### Latest results, 25 December 2026
 
-Commit `f143373`, on one Mac, with Node 24.20 and PostgreSQL 17.11.
+On one Mac, with Node 24.20 and PostgreSQL 17.11. The tests, types and build were checked with the signup limit of 100 an hour in place.
 
 | Check | Result |
 |---|---|
-| `npm test`, in a fresh copy of the repository | **111 of 111 passed**, 130 seconds |
+| All tests of `npm test`, run in two parts at the same time, each with its own database | **113 of 113 passed**, 65 seconds |
 | `npm run typecheck`, `npm run build` | Passed |
-| `npm run test:browser` | Passed: 4 stages of a match at 4 widths, live balls, and the change to the next match |
+| `npm run test:browser`, at commit `f143373`. The web page has not changed since | Passed: 4 stages of a match at 4 widths, live balls, and the change to the next match |
 
-The 111 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, and every figure of 300 whole matches.
+The 113 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, and every figure of 300 whole matches.
 
 ### Load test
 
@@ -305,7 +307,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 23 Dec 2026 | Groq, the three chat models | Tested on 20 messages |
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Fairer replays, commentary catalogue, Ask the match, visitor limits |
 | 24 Dec 2026 | Groq, `gpt-oss-120b` | The test of 17 questions |
-| 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, documentation |
+| 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
 
 ## Known limitations
 
@@ -314,7 +316,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
 - **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
 - **A finished match can be read for only about 2.3 seconds,** until the next one starts. Older matches have no screen.
-- **Signup is limited to 10 attempts an hour from one address,** and refused attempts count too. The count is in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many. People who share a network also share the 10.
+- **Signup is limited to 100 attempts an hour from one visitor address,** and refused attempts count too. This is not a limit for each person: visitors who share a public address share the 100. The count is in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many.
 - **There is no email check and no password reset,** and reading data has no limit.
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
 - **Chat messages and unclear questions are sent to Groq.**

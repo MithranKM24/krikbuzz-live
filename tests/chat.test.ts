@@ -11,7 +11,6 @@ import type { ChatMessage } from '../shared/cricket.ts';
 import { app } from '../server/src/app.ts';
 import { applySchema, db, feedDb } from '../server/src/db.ts';
 import { MODERATORS } from '../server/src/modules/ai/moderate.ts';
-import { signups } from '../server/src/modules/auth/auth.ts';
 import { ensureDemoMatch, startFeed, stopFeed } from '../server/src/modules/feed/bowl.ts';
 import { startHub, stopHub } from '../server/src/modules/feed/hub.ts';
 import { followMatch, type Feed } from '../web/src/feed.ts';
@@ -34,10 +33,7 @@ before(async () => {
   server.on('upgrade', (_req, socket) => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   await new Promise<void>((r) => server.listen(0, r));
   origin = `http://localhost:${(server.address() as AddressInfo).port}`;
-  for (let i = 0; i < 24; i++) {
-    signups.clearAll(); // one address makes them all, and may make only ten an hour
-    fans.push(((await (await signup(`Fan ${i}`, i)).json()) as any).token);
-  }
+  fans = await Promise.all(Array.from({ length: 24 }, async (_, i) => ((await (await signup(`Fan ${i}`, i)).json()) as any).token));
 });
 after(async () => {
   await stopFeed();

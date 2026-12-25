@@ -106,7 +106,7 @@ test('failed logins are limited, even when sent together', async () => {
 
 const accounts = async (): Promise<number> => (await db.query('SELECT count(*)::int AS n FROM users')).rows[0].n;
 
-test('ten signup attempts an hour for each address: refused ones count, and the eleventh gets 429 and no account', async (t) => {
+test('a hundred signup attempts an hour for each address: refused ones count, and number 101 gets 429 and no account', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   config.RAILWAY_ENVIRONMENT_ID = 'test'; // so X-Real-IP says who the visitor is
   t.after(() => { config.RAILWAY_ENVIRONMENT_ID = undefined; });
@@ -122,11 +122,13 @@ test('ten signup attempts an hour for each address: refused ones count, and the 
   const codes = [];
   for (const body of [...refused, person('limit2'), person('limit3'), person('limit4')]) codes.push(await status(send(ip, body)));
   assert.deepEqual(codes, [409, 400, 400, 400, 400, 413, 201, 201, 201]); // attempts 2 to 10 still get their usual answers
+  const empty = async (times: number, expected: number) => { for (let i = 0; i < times; i++) assert.equal(await status(send(ip, {})), expected, `number ${i + 1} of ${times}`); };
+  await empty(90, 400); // 11 to 100, refused for what they are and not by the limit
 
   const before = await accounts();
-  const eleventh = await send(ip, person('limit5'));
-  assert.equal(eleventh.status, 429);
-  assert.deepEqual(await eleventh.json(), { error: 'Too many signups from your network. Try again in an hour' });
+  const oneTooMany = await send(ip, person('limit5'));
+  assert.equal(oneTooMany.status, 429);
+  assert.deepEqual(await oneTooMany.json(), { error: 'Too many signups from your network. Try again in an hour' });
   for (const body of refused) assert.equal(await status(send(ip, body)), 429);
   assert.equal(await status(send(`::ffff:${ip}`, person('limit5'))), 429, 'the same address, written differently');
   for (const path of ['/auth/signup/', '/AUTH/SignUp']) assert.equal(await status(send(ip, person('limit5'), path)), 429, path);
@@ -138,23 +140,25 @@ test('ten signup attempts an hour for each address: refused ones count, and the 
   assert.equal(await status(send(other, person('limit5'))), 201);
 
   t.mock.timers.tick(59 * 60_000);
-  for (let i = 0; i < 10; i++) assert.equal(await status(send(ip, person('limit6'))), 429);
+  await empty(100, 429);
   t.mock.timers.tick(60_000);
-  assert.equal(await status(send(ip, person('limit6'))), 201, 'an hour after the first ten, and refused attempts did not make it longer');
+  assert.equal(await status(send(ip, person('limit6'))), 201, 'an hour after the first hundred, and refused attempts did not make it longer');
+  await empty(99, 400); // a whole new hundred
+  await empty(1, 429);
 });
 
 test('signups sent together cannot pass the limit, also not with a made-up address in a header', async () => {
   const before = await accounts();
   const url = `${api.replace('localhost', '127.0.0.1')}/auth/signup`; // localhost can be two addresses, IPv4 and IPv6
   // http.request, because fetch does not let us choose the Host, and headers are never believed for a private one
-  const codes = await Promise.all(Array.from({ length: 30 }, (_, i) => new Promise<number>((done, fail) => {
+  const codes = await Promise.all(Array.from({ length: 120 }, (_, i) => new Promise<number>((done, fail) => {
     const headers = { host: 'krikbuzz.up.railway.app', 'content-type': 'application/json', 'x-real-ip': `203.0.113.${i}`, 'x-forwarded-for': `198.51.100.${i}` };
     const req = request(url, { method: 'POST', headers }, (res) => { res.resume(); done(res.statusCode!); });
     req.on('error', fail);
     req.end(JSON.stringify({ email: `together${i}@example.com`, password: 'secret1', name: 'Fan' }));
   })));
-  assert.deepEqual([codes.filter((s) => s === 201).length, codes.filter((s) => s === 429).length], [10, 20]);
-  assert.equal(await accounts(), before + 10);
+  assert.deepEqual([codes.filter((s) => s === 201).length, codes.filter((s) => s === 429).length], [100, 20]);
+  assert.equal(await accounts(), before + 100);
 });
 
 test('only the next over can be predicted, once per fan', async () => {
