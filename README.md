@@ -2,7 +2,7 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Live on Railway since 25 December 2026.** The live app runs commit `afe0864` of 26 December. It includes two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). Both were checked by hand on the live link, in Chrome on one computer.
+**Live on Railway since 25 December 2026.** The live app runs commit `afe0864` of 26 December. It includes two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). Both were checked by hand on the live link, in Chrome on one computer. **The [innings summary](#innings-summary) is newer and not on the live link yet.**
 
 | | |
 |---|---|
@@ -12,7 +12,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 **Two things to know first**
 
-- **The AI commentary was written before the match and is reused.** The app does not ask an AI for a new line for each ball. [Why](#where-ai-is-used)
+- **The AI commentary was written before the match and is reused.** The app does not ask an AI for a new line for each ball. [Why](#where-ai-is-used) The sentences of the [innings summary](#innings-summary) were written ahead too.
 - **Ask the match scored 15 of 17 in its one test with the real AI, and did not reach its own pass mark.** All figures come from our code and not from the AI.
 
 ## A quick tour
@@ -47,7 +47,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI. Only one real question has followed, which is not a new test |
 | **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
-| **G2** AI innings summary (good to have) | Not built | |
+| **G2** AI innings summary with 3 highlights (good to have) | **Built**, completed on 26 December. Not on the live link yet | Three highlights with figures from the stored balls. The sentences were written ahead by an AI and reviewed by a person, who corrected 3 of the 13. **No AI is asked when an innings ends.** [Innings summary](#innings-summary) |
 | **Bonus** Voice questions | **Built and live** | A "Speak" button in the Ask tab fills the question box. You send the question yourself. Checked by hand in Chrome on one computer only. [Voice input](#voice-input) |
 | **Bonus** Offline scorecard, as an installable web app (PWA) | **Built and live** | Without a connection the page opens and shows the last saved scorecard, marked as not live. Checked by hand in Chrome on one computer only. [Offline scorecard](#offline-scorecard) |
 | **Bonus** Notifications | Not built | |
@@ -117,14 +117,14 @@ All settings in `.env.example`:
 | `ADMIN_PASSWORD` | No | Password of the admin. At least 16 characters |
 | `GROQ_API_KEY` | No | Free key for the AI models |
 
-These are in the code but not in `.env.example`, because nobody has to set them:
+These are in the code but not in `.env.example`, because the app runs without them:
 
 | Setting | Used for |
 |---|---|
 | `RAILWAY_ENVIRONMENT_ID` | Set by Railway. It tells the app that it can trust the visitor's address from Railway |
 | `BALL_MS` | Time between balls, 2,300 ms. Tests use a shorter one |
 | `COMMENTARY_FILE` | Another commentary file, for tests |
-| `TEST_DATABASE_URL` | Database for the tests. Its name must end in `_test`, **because the tests empty it** |
+| `TEST_DATABASE_URL` | Address of a separate database, only for the tests. **They need it and have no default.** Its name must end in `_test`, because the tests empty it |
 
 A missing or weak setting stops the server at the start and is named in the message. Never commit `.env`.
 
@@ -227,27 +227,35 @@ node -e "new WebSocket('ws://localhost:3000/ws?matchId=demo&since=0').onmessage 
 
 ## Tests
 
+**First choose a database for the tests.** They empty it, so use a separate PostgreSQL database that holds nothing else, never the one of the app. Its name must end in `_test`. Put its address in the environment, because the tests do not read `.env`:
+
+```bash
+export TEST_DATABASE_URL='postgres://USER:PASSWORD@HOST:PORT/NAME_test'
+```
+
+There is no default. If `TEST_DATABASE_URL` is missing or empty, the tests that use a database stop with an error before they connect to anything.
+
 ```bash
 npm test                # all automatic tests, about two minutes. Run "npm run build" first
 npm run typecheck
-npm run test:browser    # the match page in a real Chrome, about a minute
+npm run test:browser    # the match page in a real Chrome, about two minutes
 npm run test:load       # 50 live viewers while 50 others replay 1.24 million balls, about 11 minutes
 npm run test:size       # disk space for 1.6 million balls
 npm run test:moderation # asks the real chat models about 20 messages. Needs GROQ_API_KEY
 npm run check:release   # is the commentary complete, and saved from the AI? Needs the author's database
 ```
 
-`npm test`, `test:browser`, `test:load` and `test:size` **empty their database**. They use `krikbuzz_test` from `npm run db`, or the one in `TEST_DATABASE_URL`, and refuse any name that does not end in `_test`. They use a fake AI, or none.
+`npm test`, `test:browser`, `test:load` and `test:size` **empty the database in `TEST_DATABASE_URL`**, and refuse to empty one whose name does not end in `_test`. They use a fake AI, or none.
 
 ### Latest results, 26 December 2026
 
-On one Mac, with Node 24.20 and PostgreSQL 17.11, after voice input and the offline scorecard were added.
+On one Mac, with Node 24.20 and PostgreSQL 17.11. The automatic checks ran after the innings summary was added, and the two checks by hand before it.
 
 | Check | Result |
 |---|---|
-| All tests of `npm test`, run in parts at the same time, each with its own database | **118 of 118 passed** |
+| `npm test`, all tests in one run, with an empty database only for them | **134 passed, 0 failed, 0 skipped** |
 | `npm run typecheck`, `npm run build` | Passed |
-| `npm run test:browser` | Passed: 4 stages of a match at 4 widths, live balls, the change to the next match, voice input with a simulated recogniser, the offline scorecard, and updates of the app |
+| `npm run test:browser` | Passed: 4 stages of a match at 5 widths, the summaries of an innings and of a match, live balls, the change to the next match, voice input with a simulated recogniser, the offline scorecard, and updates of the app |
 | Voice input by hand, with a real microphone in Chrome on a Mac | Worked: "Who is" was typed, "the top scorer" was spoken, and the box had both |
 | Offline scorecard by hand, on the local version in Chrome on a Mac, with "Offline" in the developer tools | Worked: after a reload the saved scorecard and its "not live" notice were there, and back online the match went on |
 
@@ -259,7 +267,7 @@ On one Mac, with Node 24.20 and PostgreSQL 17.11, after voice input and the offl
 - Only the 6 files of the app are in the cache, and no answer of the API comes from the service worker.
 - An update that fails leaves the old version complete and working offline. One that works replaces it.
 
-The 118 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, every figure of 300 whole matches, and the saved scorecard after every ball of 5 matches.
+The 134 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, every figure of 300 whole matches, the highlights of 400 matches against a second calculation by PostgreSQL, the sentences of 4,000 innings, and the saved scorecard after every ball of 5 matches.
 
 ### Load test
 
@@ -329,6 +337,7 @@ One viewer says nothing about 50, so the 1-second rule is still not proven. Othe
 |---|---|---|
 | Ball results, score, scorecard, leaderboard | No | Everything |
 | **Commentary** | `gpt-oss-120b` wrote sentences on 23 December. **None is written while the app runs** | Picks the next approved sentence for the result and puts in the names |
+| **Innings summary** | `gpt-oss-120b` wrote sentences on 26 December, and a person corrected 3 of the 13 in use. **None is written when an innings ends** | Works out the highlights and every figure, picks the sentences and puts the facts in |
 | **Ask the match** | `gpt-oss-120b` picks one of the meanings our code found, only when a question is unclear | Reads the question, refuses, calculates every figure and writes the answer |
 | **Chat moderation** | `gpt-oss-20b`, then `qwen3.8-27b`, then `gpt-oss-safeguard-20b`, for every new message | Word list, rate limit, and refusing when no model answers |
 
@@ -345,6 +354,40 @@ One viewer says nothing about 50, so the 1-second rule is still not proven. Othe
 Every group had to reach its mark, so the test was **not passed**. The AI answered "How much is the match?" with the score and "What is the match on?" with a summary. Our code now refuses both without asking the AI. That was checked with a fake AI only.
 
 **One real question came later,** on 25 December in a local check: "How are the Hawks doing?" The AI picked the right meaning, and our code's figures matched the database. One question is not a second test, so the result stays 15 of 17.
+
+### Innings summary
+
+**Completed on 26 December 2026, and not on the live link yet.** When an innings ends, the page shows its score, overs, run rate and three highlights. This is one from a simulated innings:
+
+> 1. Kabir Stone contributed 51 runs from 33 balls, the most of any batter.
+> 2. With 4/32 in 4 overs, Eli Sharda led the bowling.
+> 3. 3 wickets fell in over 11, the most in any over, with Eli Sharda bowling.
+
+- **Where it is.** The summary of the first innings stands above the balls in the "Ball by ball" tab while the second innings is played. At the end of a match a panel shows the result and the highlights for 9 seconds, also over the start of the next match. "Close" or Escape removes it sooner.
+- **Every figure is calculated by our own code from the stored balls,** and most by the functions that the Scorecard tab uses. No AI calculates anything.
+
+**The highlights.** The first three that exist are shown, always in this order:
+
+| | Highlight | Exists when |
+|---|---|---|
+| 1 | Top score | A batter has a run |
+| 2 | Best bowling | A bowler has a wicket |
+| 3 | Most wickets in an over | An over had two or more |
+| 4 | Maiden overs | A bowler has one |
+| 5 | Biggest partnership | A pair added a run |
+| 6 | Most runs in an over | An over had a run |
+
+When one does not exist, the next one takes its place, so the same balls always give the same three. After these six come "Fours and sixes" and "Dot balls", which always exist. They have no approved sentence, and were not needed in 20,000 simulated innings.
+
+**The words**
+
+- **They were written ahead of play and are reused.** Groq's `openai/gpt-oss-120b` wrote sentences with gaps, such as `{batter} led the batting with {runs} from {balls}.`, in two requests on 26 December. A person reviewed them and approved 13.
+- **Not all of them are untouched AI output.** 10 are the model's exact words. A person corrected the other 3, and [ARCHITECTURE.md](ARCHITECTURE.md#innings-summary) shows both versions.
+- **No request goes to Groq when an innings ends.** Our code puts the facts into the gaps. The number of the match and the innings decide which sentence is used, so everybody reads the same words, also after a refresh.
+- **"AI" or "Template".** The page says "AI" only when all three highlights use sentences from this approved list, and the 3 corrected ones count as well. Otherwise it says "Template".
+- **Not every innings gets the label "AI".** When players, pairs or overs are equal, or a highlight has no approved sentence, our own plain text is shown. In 20,000 simulated innings 89% would say "AI" and 11% "Template".
+
+**Limits:** four of the six highlights have only one sentence, so the wording repeats. It is tested in Chrome on one computer only. Safari, Firefox, real phones and screen readers have not been tested.
 
 ### Voice input
 
@@ -380,7 +423,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | **Mithran K M** | Project Lead and Primary Developer | Product ownership and requirements, architecture and engineering decisions, implementation direction, code and test review, technical validation and release decisions |
 | **Claude Code** (Opus 5.6) | Primary coding and repository-execution assistant | Implementation, debugging, testing, code changes and Railway setup, under my direction |
 | **ChatGPT** (GPT-6) | Adviser | Planning and architecture discussions, independent engineering reviews, design and security analysis, test strategy, debugging and deployment guidance, documentation review, implementation prompts and release planning |
-| **Groq models** | Part of the product | Commentary sentences, chat moderation, and sorting unclear questions in Ask the match |
+| **Groq models** | Part of the product | Commentary sentences, sentences for the innings summary, chat moderation, and sorting unclear questions in Ask the match |
 
 ## AI usage log
 
@@ -396,7 +439,8 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
 | 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
-| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both. Then the innings summary: calculation, page, checks of the sentences, and tests |
+| 26 Dec 2026 | Groq, `gpt-oss-120b` | Two requests for the sentences of the innings summary, without any match data. A person approved 13 and corrected 3 of these |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
@@ -405,7 +449,8 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **AI limits of the free plan:** Groq allows 100 requests a day for each model. Chat uses three models and stops when none of them can answer. For unclear questions our own limit is 90 a day, and after that they get a partial answer.
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
 - **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
-- **A finished match can be read for only about 2.3 seconds,** until the next one starts. Older matches have no screen.
+- **A finished scorecard can be read for only about 2.3 seconds,** until the next match starts. The innings summary keeps the result and three highlights on the screen for 9 seconds. Older matches have no screen.
+- **The innings summary has few sentences,** and only one for four of its six highlights. Equal players or overs, and highlights without an approved sentence, get plain text and the label "Template". It is [tested in Chrome on one computer only](#innings-summary).
 - **Signup is limited to 100 attempts an hour from one visitor address,** and refused attempts count too. This is not a limit for each person: visitors who share a public address share the 100. The count is in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many.
 - **There is no email check and no password reset,** and reading data has no limit.
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
@@ -418,4 +463,4 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 ## What comes next
 
 1. Repeat the 50-viewer test on the live link from a steadier network.
-2. Only when that is stable: G1, two servers that share chat through Redis, and G2, an AI summary of an innings with figures from our code only.
+2. Only when that is stable: G1, two servers that share chat through Redis.

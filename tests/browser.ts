@@ -16,6 +16,7 @@ import { WebSocket } from 'ws';
 import { batterName, bowl, bowlerName, newMatch, TEAMS, type Ball, type Result } from '../shared/cricket.ts';
 import { highlights } from '../shared/highlights.ts';
 import { extrasOf, maidens, oversFrom, perOver, scorecard } from '../shared/scorecard.ts';
+import { inWords } from '../shared/sentences.ts';
 import { db, feedDb } from '../server/src/db.ts';
 import type { Saved } from '../web/src/saved.ts';
 
@@ -29,12 +30,14 @@ const NEVER = 3_600_000; // the match stands still until bowlNow()
 /** What the page must say about an innings that is over. */
 const told = (match: Played[], innings: 1 | 2) => {
   const balls = match.map((p) => p.ball).filter((b) => b.innings === innings), card = scorecard(balls);
-  return [`${TEAMS[innings - 1]!.name} made ${card.score}/${card.wickets} in ${oversFrom(card.legal)} overs, run rate ${perOver(card.score, card.legal) ?? '–'}`, ...highlights(balls).map((h) => `${h.title}: ${h.text}`)];
+  const words = inWords(highlights(balls), balls[0]!.loop, innings);
+  return [words.ai ? 'AI' : 'Template', `${TEAMS[innings - 1]!.name} made ${card.score}/${card.wickets} in ${oversFrom(card.legal)} overs, run rate ${perOver(card.score, card.legal) ?? '–'}`, ...words.highlights];
 };
 const firstCard = (match: Played[]) => ['Innings summary', ...told(match, 1)];
 const finalPanel = (match: Played[]) => {
   const lead = match.findLast((p) => p.ball.innings === 1)!.ball.score - match.at(-1)!.ball.score;
-  return ['Match over', lead < 0 ? 'Highland Hawks win' : lead ? `Coastal Kings win by ${lead} ${lead === 1 ? 'run' : 'runs'}` : 'Match tied', ...told(match, 2)];
+  const [label, ...rest] = told(match, 2);
+  return ['Match over', label!, lead < 0 ? 'Highland Hawks win' : lead ? `Coastal Kings win by ${lead} ${lead === 1 ? 'run' : 'runs'}` : 'Match tied', ...rest];
 };
 
 /** A server with the first `count` balls of that match already bowled, and the next one due after `firstIn`. */
@@ -78,7 +81,7 @@ try {
   for (const d of ['Runtime', 'Log', 'Page', 'Accessibility']) await cdp(`${d}.enable`);
   const chosen = `document.querySelector('[role=tab][aria-selected=true]').textContent`;
   /** The card of the first innings, and the panel at the end of a match. Each is null when it is not there. */
-  const summary = async () => sleep(50).then(() => js<(string[] | null)[]>(`['.summary:not(.final)', '.final'].map((s) => { const el = document.querySelector(s); return el && [...el.querySelectorAll('h2, p, dl div')].map((x) => [...x.childNodes].map((c) => c.textContent).join(': ')); })`)); // the panel comes a frame or two after the rest
+  const summary = async () => sleep(50).then(() => js<(string[] | null)[]>(`['.summary:not(.final)', '.final'].map((s) => { const el = document.querySelector(s); return el && [...el.querySelectorAll('h2, .source, p, li')].map((x) => x.textContent); })`)); // the panel comes a frame or two after the rest
 
   // 1. Every stage, at five widths. The match stands still here.
   const stages: [name: string, balls: number, expect: RegExp][] = [
@@ -309,7 +312,7 @@ try {
   const firstSince = Date.now();
   await sleep(3_000);
   await saveBalls(matches.slice(0, two), NEVER, played.length);
-  await until('the end of the second match', `document.querySelector('.final')?.textContent.includes(${JSON.stringify(told(second, 2)[0])})`);
+  await until('the end of the second match', `document.querySelector('.final')?.textContent.includes(${JSON.stringify(told(second, 2)[1])})`);
   since = Date.now();
   assert.deepEqual([await summary(), await js(`[document.querySelectorAll('.final').length, timers.size, keys]`)], [[firstCard(second), finalPanel(second)], [1, 1, 1]]);
   await bowlNow();
@@ -345,7 +348,7 @@ try {
   server = await startServer({ BALL_MS: String(NEVER) });
   await open();
   assert.deepEqual(await summary(), [firstCard(shortest), finalPanel(shortest)]);
-  assert.equal((await summary())[1]![2], 'Highland Hawks made 1/0 in 0 overs, run rate –');
+  assert.equal((await summary())[1]![3], 'Highland Hawks made 1/0 in 0 overs, run rate –');
   const { nodes: tree } = await cdp('Accessibility.getFullAXTree');
   const has = (role: string, name: string) => tree.some((n: any) => !n.ignored && n.role?.value === role && n.name?.value === name);
   assert.ok(has('region', 'Innings summary') && has('region', 'Match summary') && has('button', 'Close') && has('heading', 'Match over'));
@@ -371,6 +374,7 @@ try {
   // The longest texts on the smallest phone, upright and on its side: five overs with two wickets each, in both innings.
   const longest = byHand([1, 2].flatMap(() => [...Array<Result[]>(4).fill(['1', 'bowled', 'bowled', '0', '0', '0']).flat(), '1', 'bowled', 'bowled']) as Result[]);
   assert.ok(Math.max(...finalPanel(longest).map((t) => t.length)) > 160);
+  assert.deepEqual([firstCard(played), finalPanel(played), firstCard(longest), finalPanel(longest)].map((s) => s[1]), ['AI', 'AI', 'Template', 'Template']); // the page showed each of them
   await newDatabaseWith(longest, NEVER);
   server = await startServer({ BALL_MS: String(NEVER) });
   await size(320, 568);
@@ -455,7 +459,7 @@ try {
   for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...(await pick(1)), button: 'left', clickCount: 1 });
   await until('the prediction is made', `document.querySelectorAll('.picks button')[1].getAttribute('aria-pressed') === 'true'`);
   assert.deepEqual((await db.query('SELECT loop, innings, over FROM predictions')).rows, [{ loop: 2, innings: 1, over: 1 }]);
-  assert.deepEqual([(await summary())[1]![0], (await summary())[1]!.length], ['Match over', 6]); // and it is still there
+  assert.deepEqual([(await summary())[1]![0], (await summary())[1]!.length], ['Match over', 7]); // and it is still there
   if (pictures) writeFileSync(join(pictures, 'match-over-390.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
   const covered = await js<string[]>(`(async () => {
     const box = (s) => document.querySelector(s).getBoundingClientRect(), wrong = [], end = Math.round(box('.tabs').top + scrollY);
@@ -473,14 +477,19 @@ try {
   await server.kill();
 
   // Whatever is kept for the panel, the page comes, removes it, and shows the end of the next match as always.
-  const right = { innings: 2, score: 1, wickets: 1, legal: 6, highlights: [], result: 'Match tied', at: 1 }, soon = Date.now() + 600_000;
+  const right = { innings: 2, score: 1, wickets: 1, legal: 6, highlights: ['A.', 'B.', 'C.'], ai: false, result: 'Match tied', at: 1 }, soon = Date.now() + 600_000;
   server = await serverAt(played.length - 1, NEVER);
   await open();
-  for (const bad of ['{oops', '5', 'null', '{}', JSON.stringify({ at: 1, until: soon }), JSON.stringify({ ...right, until: soon, highlights: 'none' }), JSON.stringify({ ...right, until: soon, highlights: [null] }), JSON.stringify({ ...right, until: soon, result: { a: 1 } })]) {
+  for (const bad of ['{oops', '5', 'null', '{}', JSON.stringify({ at: 1, until: soon }), JSON.stringify({ ...right, until: soon, highlights: 'none' }), JSON.stringify({ ...right, until: soon, highlights: ['A.', 'B.', null] }), JSON.stringify({ ...right, until: soon, highlights: ['A.', 'B.'] }), JSON.stringify({ ...right, until: soon, highlights: ['A', 'B', 'C'].map((title) => ({ title, text: 'x' })) }), JSON.stringify({ ...right, until: soon, result: { a: 1 } })]) {
     await js(`sessionStorage.setItem('krikbuzz-final', ${JSON.stringify(bad)})`);
     await open();
     assert.deepEqual([await summary(), await js(`sessionStorage.getItem('krikbuzz-final')`)], [[firstCard(played), null], null], bad);
   }
+  await js(`sessionStorage.setItem('krikbuzz-final', ${JSON.stringify(JSON.stringify({ ...right, until: soon }))})`); // and without a fault it is shown
+  await open();
+  assert.deepEqual((await summary())[1], ['Match over', 'Template', 'Match tied', 'Highland Hawks made 1/1 in 1 overs, run rate 1.00', 'A.', 'B.', 'C.']);
+  await js('sessionStorage.clear()');
+  await open();
   await js(`sessionStorage.setItem('krikbuzz-final', '{oops')`);
   await saveBalls(played, NEVER, played.length - 1);
   await heard('Match over');

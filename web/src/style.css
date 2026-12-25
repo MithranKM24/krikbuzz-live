@@ -119,13 +119,12 @@ input { font: inherit; font-weight: 400; width: 100%; min-height: 2.75rem; paddi
 
 /* the end of an innings, and of the match for a few seconds: over the page, so that nothing moves when it comes and goes */
 .summary { overflow-wrap: anywhere; border: 1px solid var(--rule); border-radius: .75rem; padding: .75rem 1rem; }
-.summary h2 { font: 600 1.35rem var(--narrow); }
-.summary div { margin-top: .25rem; }
-.summary dt { color: var(--soft); font-size: .9rem; }
+.summary h2 { font: 600 1.35rem var(--narrow); display: inline-block; margin-right: .5rem; }
+.summary li { margin-top: .35rem; }
 .final { position: fixed; z-index: 1; inset: auto 1rem var(--low); --low: max(1rem, env(safe-area-inset-bottom)); max-width: 34rem; max-height: calc(100dvh - 2rem); overflow: auto; margin: 0 auto; background: var(--board); color: var(--chalk); border: 2px solid var(--gold); box-shadow: 0 .5rem 2rem #0009; }
 .final h2 { line-height: 2.75rem; }
 .final strong { color: var(--gold); }
-.final dt { color: var(--chalk-soft); }
+.final .source { color: var(--chalk-soft); border-color: currentColor; }
 .final button { position: absolute; top: .75rem; right: 1rem; }
 /* In one column its place is above the predictions, or below their buttons once those are high enough. Where neither has room it stays at the top. Other browsers keep it at the bottom. */
 @supports (bottom: anchor(top)) {

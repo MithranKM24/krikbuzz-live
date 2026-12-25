@@ -55,13 +55,13 @@ function useFinal(ended: Ended | null): [Final | null, () => void] {
 }
 
 const made = ({ innings, score, wickets, legal }: Ended) => `${teamName(innings)} made ${score}/${wickets} in ${oversFrom(legal)} overs, run rate ${perOver(score, legal) ?? '–'}`;
-const say = (s: Ended) => `${s.result ? `Match over. ${s.result}` : 'Innings over'}. ${made(s)}. ${s.highlights.map((h) => `${h.title}: ${h.text}.`).join(' ')}`;
+const say = (s: Ended) => `${s.result ? `Match over. ${s.result}` : 'Innings over'}. ${made(s)}. ${s.highlights.join(' ')}`;
 
 const Text = (s: Ended) => (
   <>
-    <h2>{s.result ? 'Match over' : 'Innings summary'}</h2>
+    <h2>{s.result ? 'Match over' : 'Innings summary'}</h2> <span className="source">{s.ai ? 'AI' : 'Template'}</span>
     {s.result && <p><strong>{s.result}</strong></p>}
     <p>{made(s)}</p>
-    <dl>{s.highlights.map((h) => <div key={h.title}><dt>{h.title}</dt><dd>{h.text}</dd></div>)}</dl>
+    <ol>{s.highlights.map((h) => <li key={h}>{h}</li>)}</ol>
   </>
 );

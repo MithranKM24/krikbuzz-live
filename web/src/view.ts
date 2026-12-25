@@ -1,6 +1,7 @@
 import { bowl, isBoundary, isLegal, isWicket, newMatch, OVERS, TEAMS, type Ball, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
 import { highlights } from '../../shared/highlights.ts';
 import { extrasOf, maidens, scorecard } from '../../shared/scorecard.ts';
+import { inWords } from '../../shared/sentences.ts';
 
 // What the screen shows, worked out from the balls alone. No React here, so it can be tested directly.
 
@@ -76,7 +77,7 @@ export function figures(shown: LiveBall[]) {
 
 /** What to say about each innings of the match on the page once it is over, and null before. `at` is when the newest ball was bowled. */
 export const summaries = (shown: LiveBall[]) => bothInnings(shown).map(({ innings, balls, card, over }) => (over ? {
-  innings, score: card.score, wickets: card.wickets, legal: card.legal, highlights: highlights(balls), result: innings === 2 ? scoreboard(shown).chase : null, at: shown.at(-1)!.at,
+  innings, score: card.score, wickets: card.wickets, legal: card.legal, ...inWords(highlights(balls), shown[0]!.match, innings), result: innings === 2 ? scoreboard(shown).chase : null, at: shown.at(-1)!.at,
 } : null));
 export type Ended = NonNullable<ReturnType<typeof summaries>[number]>;
 

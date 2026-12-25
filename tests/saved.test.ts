@@ -122,11 +122,12 @@ test('the end of a match is kept as it is, and anything else in its place is rem
     saveFinal(f);
     assert.deepEqual(loadFinal(), f);
   }
-  const [h] = good.highlights;
+  const [h] = good.highlights, three = (x: unknown) => ({ ...good, highlights: [h, h, x] });
   const without = (name: string) => Object.fromEntries(Object.entries(good).filter(([k]) => k !== name));
   const wrong: unknown[] = [null, 5, 'text', true, [], {}, [good], { until: Date.now() + 60_000, at: 1 }, ...Object.keys(good).map(without),
     { ...good, innings: 1, result: null }, { ...good, innings: 3 }, { ...good, score: '140' }, { ...good, wickets: null }, { ...good, legal: {} }, { ...good, at: '1' }, { ...good, until: '9' }, { ...good, result: null }, { ...good, result: {} },
-    { ...good, highlights: null }, { ...good, highlights: 'abc' }, { ...good, highlights: { 0: h } }, { ...good, highlights: [null] }, { ...good, highlights: [h, 'x'] }, { ...good, highlights: [{ title: 'Top score' }] }, { ...good, highlights: [{ ...h, text: {} }] }];
+    { ...good, highlights: null }, { ...good, highlights: 'abc' }, { ...good, highlights: { 0: h } }, { ...good, highlights: [] }, { ...good, highlights: [h, h] }, { ...good, highlights: [h, h, h, h] }, { ...good, ai: 'yes' }, { ...good, ai: null },
+    three(null), three(5), three({}), three({ title: 'Top score', text: 'Arjun Vale 7 off 4 balls' })]; // the last one is how it was before there were sentences
   for (const text of [...wrong.map((w) => JSON.stringify(w)), '', '{oops', JSON.stringify(good).slice(0, -20), 'undefined']) {
     kept.set(FINAL, text);
     assert.equal(loadFinal(), null, text);

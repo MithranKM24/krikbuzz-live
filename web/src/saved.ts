@@ -48,8 +48,8 @@ export type Final = Ended & { until: number };
 export function loadFinal(): Final | null {
   try {
     const f = JSON.parse(sessionStorage.getItem(FINAL)!);
-    if (f?.innings === 2 && numbers(f, 'score', 'wickets', 'legal', 'at', 'until') && typeof f.result === 'string'
-      && f.highlights.every((h: any) => typeof h.title === 'string' && typeof h.text === 'string')) return f;
+    if (f?.innings === 2 && numbers(f, 'score', 'wickets', 'legal', 'at', 'until') && typeof f.result === 'string' && typeof f.ai === 'boolean'
+      && f.highlights.length === 3 && f.highlights.every((h: any) => typeof h === 'string')) return f;
   } catch { /* not JSON, or no list of highlights, or storage is blocked */ }
   try { sessionStorage.removeItem(FINAL); } catch { /* blocked */ }
   return null;

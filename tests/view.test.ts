@@ -57,13 +57,16 @@ test('an innings has a summary from its last ball on, and never before or in the
   let first: LiveBall | undefined; // the last ball of the first innings
   let n = 0;
   const results = new Set<string>();
+  let words: string[] = []; // of the first innings, which stay the same until the match is over
   while (state.loop <= 60) {
     const { ball: b, next, inningsOver } = bowl(state, pickResult(createHash('sha256').update(`summary ${n++}`).digest().readUInt32BE(0) / 2 ** 32));
     const now = ball({ match: b.loop, innings: b.innings, over: b.over, ball: b.ball, result: b.result, runs: b.runs, score: b.score, wickets: b.wickets, at: n });
     shown = addBalls(shown, [now]);
     if (b.innings === 1) first = inningsOver ? now : undefined;
     const figures = (last: LiveBall, result: string | null) => ({ innings: last.innings, score: last.score, wickets: last.wickets, legal: (last.over - 1) * 6 + last.ball, result, at: n });
-    const [one, two] = summaries(shown).map((s) => { if (!s) return null; const { highlights, ...rest } = s; assert.equal(highlights.length, 3); return rest; });
+    const [one, two] = summaries(shown).map((s) => { if (!s) return null; const { highlights, ai, ...rest } = s; assert.deepEqual([highlights.length, typeof ai], [3, 'boolean']); return rest; });
+    if (b.innings === 1 && inningsOver) words = summaries(shown)[0]!.highlights;
+    if (b.innings === 2) assert.deepEqual(summaries(shown)[0]!.highlights, words);
     const ended = b.innings === 2 && inningsOver;
     const lead = first ? first.score - b.score : 0;
     const result = lead < 0 ? 'Highland Hawks win' : lead ? `Coastal Kings win by ${lead} ${lead === 1 ? 'run' : 'runs'}` : 'Match tied';

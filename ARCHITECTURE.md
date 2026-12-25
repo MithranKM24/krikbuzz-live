@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `afe0864` of 26 December, which has everything described here as built.
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `afe0864` of 26 December, which has everything described here as built, except the [innings summary](#innings-summary).
 - **Deployed on Railway since 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -22,7 +22,8 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 | M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
 | Bonus: voice questions | [12](#12-ask-the-match) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
 | Bonus: offline scorecard (PWA) | [13](#offline-scorecard) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
-| G1 Two hubs with Redis, G2 AI innings summary, wicket notifications (bonus) | [16](#16-trade-offs-and-known-limits) | Not built |
+| G2 AI innings summary (good to have) | [13](#innings-summary) | Built, completed on 26 December, not live yet. **Its sentences were written ahead by an AI and reviewed by a person.** No AI is asked when an innings ends |
+| G1 Two hubs with Redis, wicket notifications (bonus) | [16](#16-trade-offs-and-known-limits) | Not built |
 
 These are **our own safeguards**, which the assignment does not ask for: taking turns during replays (section 7), budgets for the free AI plan (10 and 12), the word list before the AI check (10), one shared rule for who a visitor is (14), the content security policy (14), and the check that a match is really moving, `/api/health/match`.
 
@@ -64,7 +65,7 @@ flowchart LR
 
 | Part | Responsible for | Not responsible for |
 |---|---|---|
-| **Frontend**, `web/` | Showing the match, keeping the connection alive, asking for missed balls. Works out the scoreboard, scorecard and the over that is open from the balls it has | Deciding anything. The server checks every action again |
+| **Frontend**, `web/` | Showing the match, keeping the connection alive, asking for missed balls. Works out the scoreboard, scorecard, innings summary and the over that is open from the balls it has | Deciding anything. The server checks every action again |
 | **Backend**, `server/` | Playing the match, all rules, logins and roles, limits, AI requests, sending balls | Showing figures: it sends balls, not a finished scoreboard |
 | **Database** | The only source of truth. Its row lock and unique keys enforce the order of balls and one prediction per fan and over | Calculating cricket figures, except the leaderboard |
 | **Shared rules**, `shared/` | The rules of the match and the scorecard, as pure functions used by both sides | Reading or writing anything |
@@ -96,7 +97,8 @@ server/src/
     chat/         messages and the word list
     ai/           Groq client, chat moderation, commentary catalogue
     ask/          Ask the match
-shared/           cricket.ts (rules), scorecard.ts (figures)
+shared/           cricket.ts (rules), scorecard.ts (figures),
+                  highlights.ts and sentences.ts (innings summary)
 ```
 
 It is one application split into modules, not separate services. Node 24 runs the TypeScript files directly, so the server has no build step. Only the web page is built.
@@ -308,7 +310,7 @@ sequenceDiagram
 - If a ball does not have the number after the last one, it does not show it. It connects again and asks from its last good ball.
 - If no ball comes for 6 seconds, it treats the connection as dead.
 - It tries again after about half a second, then more slowly, up to about 15 seconds. The times are partly random, so that everyone does not return in the same instant.
-- **Between two matches** the finished match stays on the screen until the next one has its first ball, also after a refresh. At the normal pace that is 2.3 to 2.5 seconds.
+- **Between two matches** the finished match stays on the screen until the next one has its first ball, also after a refresh. At the normal pace that is 2.3 to 2.5 seconds. The summary of the match stays longer, see [section 13](#innings-summary).
 
 Chat and leaderboard messages use the same connection but have no `seq`. After a reconnect the page loads both again.
 
@@ -488,6 +490,94 @@ flowchart TD
 - Byes and leg byes are not charged to the bowler, and a run out is not the bowler's wicket. Partnerships include extras.
 - The data has no fielders, so the scorecard says how a batter was out and who bowled, and names nobody else.
 
+### Innings summary
+
+> **No AI writes a summary when an innings ends.** An AI wrote the sentences ahead of play, and a person reviewed them and corrected some. Our code finds the highlights, picks the sentences and puts the facts in.
+
+This was completed on 26 December and is not on the live link yet. The page works it out from the balls it already has. The server, the API and the database did not change for it, and nothing about it is stored there.
+
+```mermaid
+flowchart LR
+  b["Balls of the<br/>finished innings"] --> c["scorecard(): the figures of<br/>the Scorecard tab and Ask"]
+  c --> h["highlights():<br/>the first three that exist"]
+  b --> h
+  h --> w["inWords(): picks a sentence<br/>and puts the facts in"]
+  s["13 sentences, written ahead by an AI<br/>and reviewed by a person"] --> w
+  w --> p["Three sentences,<br/>with AI or Template"]
+```
+
+**The highlights** (`shared/highlights.ts`) are a pure function of the balls of one finished innings. It reuses `shared/scorecard.ts`, so a highlight cannot disagree with the scorecard. Only the two totals for a single over are calculated in addition.
+
+| | Highlight | Where its figures come from | Exists when |
+|---|---|---|---|
+| 1 | Top score | Batting figures, by runs | A batter has a run |
+| 2 | Best bowling | Bowling figures: more wickets, then fewer runs | A bowler has a wicket |
+| 3 | Most wickets in an over | Wickets of each over, run outs included | An over had two or more |
+| 4 | Maiden overs | `maidens()`, for every bowler with one | A bowler has one |
+| 5 | Biggest partnership | Partnerships, extras included | A pair added a run |
+| 6 | Most runs in an over | Runs of each over, extras included | An over had a run |
+
+- **Which three:** the first three in this order that exist. When one does not exist, the next one takes its place.
+- **After the six** come "Fours and sixes" and "Dot balls". They always exist, so there are always three highlights. In 20,000 simulated innings they were never needed.
+- **Equal players, pairs or overs are all named.** Nobody is left out by chance.
+
+**The sentences** (`shared/sentences.ts`) have gaps for the facts, for example `{batter} led the batting with {runs} from {balls}.`
+
+1. **Writing.** Groq's `openai/gpt-oss-120b` got the names of the gaps and rules for the wording, in two requests on 26 December. It got no match data. Most of what it wrote could not be used.
+2. **Checking.** `sentenceProblem()` refuses a sentence that leaves out or repeats a fact, uses a word that is not on the short list for its highlight, does not say what it is about, or is longer than 80 characters with the longest names. So "a brilliant 51" is refused, because our data cannot show that it was brilliant. This check runs in the tests and not in the page.
+3. **Review.** Code cannot prove that a sentence is good English and always true, so a person read each one. 13 were approved: six for the top score, three for maiden overs, and one for each of the other four.
+
+**10 of the 13 are the model's exact words. A person corrected these three:**
+
+| Highlight | What the model wrote | What is used |
+|---|---|---|
+| Best bowling | `With {figures} in {overs} {bowler} led the bowling.` | `With {figures} in {overs}, {bowler} led the bowling.` |
+| Most wickets in an over | `{wickets} fell in {over} with {bowler} bowling, most in any over.` | `{wickets} fell in {over}, the most in any over, with {bowler} bowling.` |
+| Most runs in an over | `{runs} came in {over} bowled by {bowler}, most in any over.` | `The most runs in an over came in {over}: {runs}, bowled by {bowler}.` |
+
+**Which sentence is used** is not random: `(match × 2 + innings) mod number of sentences`. Everybody reads the same words for an innings, also after a refresh, without storing them. The next innings gets the next sentence, where a highlight has more than one.
+
+**"AI" or "Template".** The label is for the summary as a whole:
+
+- **"AI"** only when all three highlights use a sentence from the approved list. The three corrected sentences count as AI too.
+- **"Template"** when at least one is our own plain text, such as "Top score: Leo Anand 40 off 31 balls; Max Tiwari 40 off 28 balls." That happens when several are equal, because a sentence is about one, and for a highlight without an approved sentence. The other highlights may still use the AI's sentences.
+- In 20,000 simulated innings 89% would say "AI" and 11% "Template".
+
+**Why no request to an AI when an innings ends:**
+
+- The facts are known already, and only the wording is missing. A model that writes them again could get one wrong.
+- About 300 innings end each day. Groq's free plan allows 100 requests a day for this model, and unclear questions in Ask the match use the same model.
+- A person can read 13 sentences before they are used, but not a new text every five minutes.
+- Nobody waits, and it works when Groq cannot be reached.
+
+The price is that this is not a new summary for each innings. It says which facts stand out and does not tell the story of the innings.
+
+**When it is on the screen** (`web/src/Summary.tsx`):
+
+| Time | What is shown |
+|---|---|
+| During the first innings | No summary. The highlights need a finished innings |
+| From the last ball of the first innings until the next match starts | A card with score, overs, run rate and highlights, above the balls in the "Ball by ball" tab |
+| From the last ball of the match, for 9 seconds | A panel with the same and the result. It stays over the first balls of the next match. "Close" or Escape removes it sooner |
+
+- The end of a match is kept in the tab's `sessionStorage`. So a refresh shows the panel only for the time that is left, and a closed one does not come back. A damaged entry is removed.
+- On a narrow screen the panel waits while someone is writing in Ask or Chat.
+- Both are announced to screen readers. A real screen reader has not been tried.
+- The saved [offline scorecard](#offline-scorecard) does not include the summary.
+
+**Tests**
+
+- **Highlights:** worked out by hand for special innings. For 400 simulated matches PostgreSQL finds them a second time, with SQL that shares no code with `shared/`.
+- **Sentences:** the approved ones and no others, false ones refused, and the names and numbers in the summaries of 4,000 innings.
+- **Time:** after every ball of 60 matches, a summary is there from the last ball of an innings and never before.
+- **In Chrome:** five widths from 320 to 1,200 pixels, the longest names, a refresh, a lost connection, Close and Escape, and someone writing in Ask or Chat.
+
+**Known limits**
+
+- Four of the six highlights have one sentence only, so the wording repeats from innings to innings.
+- On a screen 320 pixels wide the panel can cover the prediction buttons at some scroll positions.
+- Safari, Firefox and real phones have not been tested.
+
 ### Offline scorecard
 
 The page can be installed as an app and opens without a connection. This has been on the live link since 26 December, and the offline scorecard was checked there by hand in Chrome on one computer. The server, the API and `feed.ts` did not change for it. There are two separate parts: a service worker keeps the files of the app, and the page itself keeps the last scorecard.
@@ -577,7 +667,7 @@ The page can be installed as an app and opens without a connection. This has bee
 
 ## 15. Deployment and configuration
 
-**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
+**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard. The innings summary is not deployed yet. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
 
 ```mermaid
 flowchart LR
@@ -629,6 +719,7 @@ flowchart LR
 | One lock for balls and predictions | Correct in every case, and easy to check | Predictions for the match are saved one after the other |
 | Whole history can be replayed | "Every missed ball" has no exception | Large downloads, about 0.3 GB for 1.2 million balls |
 | Commentary written ahead of play | Free, never slows a ball, and a person has read it | Not new for each ball, and it repeats |
+| Innings summary worded ahead of play | No invented figures, the same words for everybody, and a person has read every sentence | Few sentences, and plain text when players or overs are equal |
 | Code reads questions before the AI | No invented figures | Fair questions in unusual words are refused |
 | No chat message without an AI check | Abuse cannot slip through when the AI is down | Chat stops when the free limit is used up |
 | Limits counted in memory | No extra service | A restart forgets them, and two servers count separately |
@@ -637,9 +728,10 @@ flowchart LR
 **Known limits**
 
 - **The one-second rule is not proven on the live link.** In the first test with 50 viewers no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [README.md](README.md#live-link-25-december-2026) has the figures. The long load test ran on one Mac, with the viewers on the same machine.
-- A finished match can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. Earlier matches are in the database but have no screen.
+- A finished scorecard can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. The panel with the result and three highlights stays for 9 seconds. Earlier matches are in the database but have no screen.
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
 - Tested in Chrome on a computer only: no Safari, Firefox, mobile browser or screen reader. A phone was used on the live link, but only to check the login limit from another network.
+- **The innings summary repeats its wording** and is not written new for each innings. [Section 13](#innings-summary) has its limits.
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
@@ -655,4 +747,4 @@ flowchart LR
 
 The way there: keep the answers of those three requests in memory for a second, run several servers behind a load balancer, and move the limits to a shared store. Several servers already work for balls and the leaderboard, tested with two on one Mac, and predictions use the same lock. Chat needs a message between servers, which is what G1 with Redis would add.
 
-**Planned, not built:** G1, G2 (an AI summary of an innings, with figures from our code only), and wicket notifications.
+**Planned, not built:** G1 and wicket notifications.

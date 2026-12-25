@@ -3,8 +3,12 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import pg from 'pg';
 
+// No default, and never another setting in its place: the tests empty this database, so a person has to choose it.
+const address = process.env.TEST_DATABASE_URL?.trim();
+if (!address) throw new Error('TEST_DATABASE_URL is not set, so the tests do not start. They empty their database: set it to the address of a separate PostgreSQL database that is only for tests, with a name that ends in _test. See "Tests" in README.md.');
+
 export const env = {
-  DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://postgres@localhost:5433/krikbuzz_test',
+  DATABASE_URL: address,
   JWT_SECRET: 'test-only-jwt-secret-test-only-jwt-secret',
   MATCH_SECRET: 'test-only-match-secret-test-only-match-sec',
   ADMIN_EMAIL: 'admin@example.com',
