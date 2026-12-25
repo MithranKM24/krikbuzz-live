@@ -2,8 +2,8 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `f68647f` of 25 December, which has everything here except voice input ([section 12](#12-ask-the-match)) and the offline scorecard ([section 13](#offline-scorecard)).
-- **Deployed on Railway on 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `afe0864` of 26 December, which has everything described here as built.
+- **Deployed on Railway since 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
 Words used here: a **ball** is one delivery. A **match** is two innings of up to 20 overs. The matches follow each other without end, and `loop` in the database (`match` in the API) is the number of the match. `seq` is the number of a ball, counted over all matches.
@@ -20,8 +20,8 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 | M6a AI commentary | [11](#11-ai-commentary) | **Implemented with limitations:** Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
 | M6b Ask the match | [12](#12-ask-the-match) | Built. **The real-AI test scored 15 of 17 and did not reach its own pass mark** |
 | M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
-| Bonus: voice questions | [12](#12-ask-the-match) | Built and tested on one computer. **Not on the live link yet** |
-| Bonus: offline scorecard (PWA) | [13](#offline-scorecard) | Built and tested on one computer. **Not on the live link yet** |
+| Bonus: voice questions | [12](#12-ask-the-match) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
+| Bonus: offline scorecard (PWA) | [13](#offline-scorecard) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
 | G1 Two hubs with Redis, G2 AI innings summary, wicket notifications (bonus) | [16](#16-trade-offs-and-known-limits) | Not built |
 
 These are **our own safeguards**, which the assignment does not ask for: taking turns during replays (section 7), budgets for the free AI plan (10 and 12), the word list before the AI check (10), one shared rule for who a visitor is (14), the content security policy (14), and the check that a match is really moving, `/api/health/match`.
@@ -467,12 +467,13 @@ flowchart TD
 
 **Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** One later question to the real AI, "How are the Hawks doing?" on 25 December, got the right meaning. That is not a second test. Seventeen questions are also too few to say how often it goes wrong.
 
-**Voice input** is only another way to fill the question box, in `web/src/Ask.tsx`. The server and the API did not change for it. It is built and tested on one computer, and **not on the live link yet**.
+**Voice input** is only another way to fill the question box, in `web/src/Ask.tsx`. The server and the API did not change for it. It has been on the live link since 26 December, and was checked there by hand in Chrome on one computer.
 
 - The browser's own speech recognition turns speech into text. It may send the audio to an outside speech service, and the page says so. Our server never receives audio.
 - The final words are added to what is in the box, up to 200 characters. The person can change the text, and only pressing Ask sends it.
 - There is one listening session at a time. A browser can report late, so a session checks that it is still the current one before it changes the page. Cancel, sending a question and switching to another part of the page, such as Chat, stop it.
-- When the browser has no speech recognition, the button is not shown.
+- It listens for English (`en-IN`), because Ask the match understands English only, and takes one phrase for each press. How well it hears depends on the browser and its speech service.
+- When the browser has no speech recognition, the button is not shown. When the microphone is blocked or missing, or no words are heard, the page says so. Typing works in every case.
 
 [DESIGN.md](DESIGN.md) has every question type, the exact limits and the full test table.
 
@@ -489,7 +490,7 @@ flowchart TD
 
 ### Offline scorecard
 
-The page can be installed as an app and opens without a connection. This is built and tested on one computer, and **not on the live link yet**. The server, the API and `feed.ts` did not change for it. There are two separate parts: a service worker keeps the files of the app, and the page itself keeps the last scorecard.
+The page can be installed as an app and opens without a connection. This has been on the live link since 26 December, and the offline scorecard was checked there by hand in Chrome on one computer. The server, the API and `feed.ts` did not change for it. There are two separate parts: a service worker keeps the files of the app, and the page itself keeps the last scorecard.
 
 **The saved scorecard** (`web/src/saved.ts`) is one entry in `localStorage`:
 
@@ -550,7 +551,7 @@ The page can be installed as an app and opens without a connection. This is buil
 | The AI cannot be reached | The match goes on. Chat answers 503, and unclear questions get a partial answer |
 | The commentary file is missing or damaged | Every ball shows a labelled template |
 | A ball is missing in the database | The hub does not send past the gap, and logs it |
-| The visitor has no connection | The page opens from its saved files and shows the last saved scorecard, marked as not live ([section 13](#offline-scorecard), not on the live link yet) |
+| The visitor has no connection | The page opens from its saved files and shows the last saved scorecard, marked as not live ([section 13](#offline-scorecard)) |
 
 **Limits:**
 
@@ -576,7 +577,7 @@ The page can be installed as an app and opens without a connection. This is buil
 
 ## 15. Deployment and configuration
 
-**Deployed on 25 December 2026, in Singapore.** The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
+**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
 
 ```mermaid
 flowchart LR
@@ -617,7 +618,7 @@ flowchart LR
 - **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so the live database uses 128 MB too. That is a target and not a hard limit.
 - **Live link:** on its first evening the volume held about 120 MB of 500 MB.
 
-**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use. **Still open:** every ball to 50 viewers within one second, and a visitor who sends a false `X-Real-IP`.
+**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, a deployment during which one viewer lost no ball, and voice input and the offline scorecard by hand in Chrome on one computer. **Still open:** every ball to 50 viewers within one second, and a visitor who sends a false `X-Real-IP`.
 
 ## 16. Trade-offs and known limits
 
@@ -642,8 +643,8 @@ flowchart LR
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
-- **Voice input may send audio to a speech service outside this project**, which the browser chooses. It was tried with a real microphone in Chrome on a Mac only. Safari, Firefox, Edge and phones have not been tested.
-- **The offline scorecard** was tested in Chrome on a Mac only, also by hand. Safari, Firefox, Edge, phones and installing the app have not been tested. On a network that takes a request and never answers, the page opens after 5 seconds, and the saved scorecard can need about 17 seconds more. The 17 seconds are calculated and not measured.
+- **Voice input may send audio to a speech service outside this project**, which the browser chooses. It was tried with a real microphone in Chrome on one computer only. Safari, Firefox, Edge and phones have not been tested.
+- **The offline scorecard can be out of date,** by several balls or by days, and says so. It was tested in Chrome on one computer only, also by hand on the live link. Safari, Firefox, Edge, phones and installing the app have not been tested. On a network that takes a request and never answers, the page opens after 5 seconds, and the saved scorecard can need about 17 seconds more. The 17 seconds are calculated and not measured.
 
 **What breaks first at 100,000 fans?** This is reasoning and not a measurement. The most that has been tested is 100 viewers.
 

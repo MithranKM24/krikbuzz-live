@@ -2,7 +2,7 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Live on Railway since 25 December 2026.** The live app runs commit `f68647f`. [Voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard) were added after that and are **not on the live link yet**.
+**Live on Railway since 25 December 2026.** The live app runs commit `afe0864` of 26 December. It includes two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). Both were checked by hand on the live link, in Chrome on one computer.
 
 | | |
 |---|---|
@@ -34,7 +34,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 ## Feature status
 
-"Built" means that it works and is tested on one computer. On the [live link](#live-link-25-december-2026) we have checked only the live feed, reconnecting, the login limit and the admin login. **Signup, predictions, chat and Ask the match have not been checked there yet.**
+"Built" means that it works and is tested on one computer. On the live link we have checked only the live feed, reconnecting, the login limit and the admin login, and since [26 December](#live-link-26-december-2026) voice input and the offline scorecard. **Signup, predictions, chat and the answers of Ask the match have not been checked there yet.**
 
 | Assignment requirement | Status | Good to know |
 |---|---|---|
@@ -48,8 +48,8 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary (good to have) | Not built | |
-| **Bonus** Voice questions | **Built, not live yet** | A "Speak" button in the Ask tab. Tried with a real microphone in Chrome on a Mac only. [Voice input](#voice-input) |
-| **Bonus** Offline scorecard, as an installable web app (PWA) | **Built, not live yet** | Without a connection the page opens and shows the last saved scorecard, marked as not live. Tested in Chrome on a Mac only. [Offline scorecard](#offline-scorecard) |
+| **Bonus** Voice questions | **Built and live** | A "Speak" button in the Ask tab fills the question box. You send the question yourself. Checked by hand in Chrome on one computer only. [Voice input](#voice-input) |
+| **Bonus** Offline scorecard, as an installable web app (PWA) | **Built and live** | Without a connection the page opens and shows the last saved scorecard, marked as not live. Checked by hand in Chrome on one computer only. [Offline scorecard](#offline-scorecard) |
 | **Bonus** Notifications | Not built | |
 
 **Added by us, not required:** replaying viewers take turns so they cannot delay the next ball, budgets for the free AI plan, a word list before the AI check, a check that balls are really coming, and a security header that blocks foreign scripts. [ARCHITECTURE.md](ARCHITECTURE.md) explains each.
@@ -161,7 +161,7 @@ pg_dump "$DATABASE_URL" > backup.sql
 
 ## Offline scorecard
 
-**Built and tested on one computer. Not on the live link yet.** After one visit with a connection, the page also opens without one and shows the last scorecard that was saved in that browser.
+**On the live link since 26 December 2026, and checked there by hand in Chrome on one computer.** After one visit with a connection, the page also opens without one and shows the last scorecard that was saved in that browser.
 
 - **It is never shown as live.** The page says "Saved scorecard, not live", gives the time of the last ball in it, and says that any balls bowled since then are missing.
 - **It can be several balls old.** The page saves after each finished over, when the connection is lost, and when you leave the page. It does not save after every ball.
@@ -171,7 +171,7 @@ pg_dump "$DATABASE_URL" > backup.sql
 - **Predictions, chat and Ask need a connection.** When the page is opened offline they are not shown.
 - **You can install it as an app** from the menu of a browser that supports this. The app has a manifest and icons, and Chrome's own check finds nothing missing. Installing it by hand has not been tried.
 
-**To try it on your computer:** run the built page with `npm run build` and `npm run dev`, open <http://localhost:3000>, and wait until the match is live. In Chrome's developer tools choose Application, then Service workers, tick "Offline" and reload. Turning off Wi-Fi changes nothing for a local address.
+**To try it:** open the [live link](https://krikbuzz-live-app-production.up.railway.app) in Chrome and wait about 10 seconds after the page says "Live". In the developer tools choose Application, then Service workers, tick "Offline" and reload. Untick it, and the live match returns. On your own computer it works the same way at <http://localhost:3000> after `npm run build` and `npm run dev`. Turning off Wi-Fi changes nothing for that local address.
 
 **Not tested:** Safari, Firefox, Edge, iPhone and Android. [WebKit's documentation](https://webkit.org/tracking-prevention/) says that Safari can delete saved data after 7 days of use without a visit to the site, and that an app on the home screen has its own storage. [ARCHITECTURE.md](ARCHITECTURE.md#offline-scorecard) explains how it works.
 
@@ -296,6 +296,23 @@ The 118 tests cover, among others: two servers on one database, killing the serv
 
 **Login limit, a separate check:** after 5 wrong logins a Mac was blocked, and a phone on another network could still try. This shows that visitors on two networks are told apart. It was not a test of the site in a mobile browser.
 
+### Live link, 26 December 2026
+
+Checks during and after the deployment of commit `afe0864`. The first six were made with a script and headless Chrome, which only read data. The last two were made by hand by the project lead.
+
+| Check | Result |
+|---|---|
+| Page, health checks, scripts, styles, manifest, icons and service worker | All loaded, and the files are identical to the tested build |
+| Live balls to one viewer | 12 in 30 seconds, none missing or repeated |
+| Reconnecting after 15 seconds | All 6 missed balls within 0.4 seconds of connecting |
+| One viewer during the deployment itself | 69 balls, none missing or repeated; the longest interval between consecutive balls was 2.7 seconds. |
+| Service worker | Active. It keeps only the 6 files of the app, and no answer of the API came from it |
+| "Speak" button | Shown in Chrome, and not shown when speech recognition was removed |
+| **Offline scorecard, by hand in Chrome on one computer** | **Passed:** after "Offline" was switched on and the page reloaded, the saved scorecard appeared. Back online the live match went on |
+| **Voice input, by hand in Chrome on one computer** | **Passed:** the microphone and speech recognition worked, and the spoken question appeared in the question box |
+
+One viewer says nothing about 50, so the 1-second rule is still not proven. Other browsers and phones, signup, predictions, chat and the answers of Ask the match were not part of these checks.
+
 ### Chat moderation with the real models, 23 December 2026
 
 | Model, in the order they are asked | Right |
@@ -331,11 +348,12 @@ Every group had to reach its mark, so the test was **not passed**. The AI answer
 
 ### Voice input
 
-**Built and tested on one computer. Not on the live link yet.** When the browser has speech recognition, the Ask tab shows a "Speak" button.
+**On the live link since 26 December 2026, and checked there by hand with a real microphone, in Chrome on one computer.** When the browser has speech recognition, the Ask tab shows a "Speak" button.
 
 - **Speaking never sends a question.** The words are added to the question box as text. You read them, change them if needed, and press Ask yourself.
 - **The browser turns speech into text, and may send your voice to an outside speech service.** Chrome normally does. The page says this beside the button. Our app does not receive, record or store audio.
-- **Tried with a real microphone in Chrome on a Mac only.** Safari, Firefox, Edge and phones have not been tested. Without speech recognition there is no button, and typing works as before.
+- **It listens for English, one phrase each time you press "Speak".** You have to allow the microphone.
+- **Tried with a real microphone in Chrome on one computer only.** Safari, Firefox, Edge and phones have not been tested. Without speech recognition there is no button, and typing works as before.
 - **A misheard player name can be refused,** because Ask the match must know every word.
 
 ## Project Ownership and Development Contribution
@@ -378,7 +396,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
 | 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
-| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, and the offline scorecard |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
@@ -392,8 +410,8 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **There is no email check and no password reset,** and reading data has no limit.
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
 - **Chat messages and unclear questions are sent to Groq.**
-- **Voice input may send your voice to an outside speech service,** which the browser chooses. It is [tested in Chrome on a Mac only](#voice-input) and is not on the live link yet.
-- **The offline scorecard can be several balls old,** and is only there after one visit with a connection. It is [tested in Chrome on a Mac only](#offline-scorecard) and is not on the live link yet.
+- **Voice input may send your voice to an outside speech service,** which the browser chooses. It is [tested in Chrome on one computer only](#voice-input).
+- **The offline scorecard can be several balls old,** and is only there after one visit with a connection. It is [tested in Chrome on one computer only](#offline-scorecard).
 
 [ARCHITECTURE.md](ARCHITECTURE.md#16-trade-offs-and-known-limits) has the reasons, and what would break first with 100,000 fans.
 
