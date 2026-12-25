@@ -2,11 +2,11 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Built and tested on one computer. Not deployed yet.**
+**Live on Railway since 25 December 2026.** The live app runs commit `f68647f`, and no code has changed since.
 
 | | |
 |---|---|
-| Live link | `TO CONFIRM` after deployment |
+| Live link | <https://krikbuzz-live-app-production.up.railway.app> |
 | How it works inside | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Questions that Ask the match supports | [DESIGN.md](DESIGN.md) |
 
@@ -24,20 +24,28 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 5. **Chat tab:** post a message. An AI checks it first.
 6. **Turn the network off and on again.** The missed balls are filled in.
 
+## Testing the live link
+
+- **Live balls:** `wss://krikbuzz-live-app-production.up.railway.app/ws?matchId=demo`
+- **Predictions:** only one over is open. Read `predict` in `GET /api/matches` first.
+- **`simulate`** needs the admin login, see [Test logins](#test-logins). It allows one ball a second and 2,000 a day.
+- **Limits a test can reach from one address:** 5 wrong logins in 15 minutes for one email, 100 signups an hour, 300 WebSocket connections.
+- **Chat** allows one fan 60 messages a day. All visitors share Groq's free limits for our three chat models: 100 requests a day for each, and 10, 10 and 3 a minute. A message normally uses one request, and more when a model fails. When no model can answer, chat answers 503.
+
 ## Feature status
 
-"Built" means that it works and is tested on one computer. **Nothing has been tested on a live link yet.**
+"Built" means that it works and is tested on one computer. On the [live link](#live-link-25-december-2026) we have checked only the live feed, reconnecting, the login limit and the admin login. **Signup, predictions, chat and Ask the match have not been checked there yet.**
 
 | Assignment requirement | Status | Good to know |
 |---|---|---|
 | **M1** Signup, login, fan and admin roles checked on the server | Built | |
 | **M2** Every ball stored with a number, scoreboard, scorecard | Built | |
-| **M3** Every ball to every fan within 1 second, replay after a lost connection | Built | **The 1-second rule is not proven yet.** Our load test ran on one computer, without the internet |
+| **M3** Every ball to every fan within 1 second, replay after a lost connection | Built | **The 1-second rule is not proven yet.** With 50 viewers on the live link no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [Results](#live-link-25-december-2026) |
 | **M4** Predictions, locking, points, live leaderboard | Built | |
-| **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | The free AI plan checks about 300 messages a day |
+| **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | All visitors share Groq's free limits: 100 requests a day for each of three models |
 | **M6a** A line of AI commentary for every ball | **Implemented with limitations** | Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
-| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI only |
-| **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. No real phone, Safari, Firefox or screen reader |
+| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI. Only one real question has followed, which is not a new test |
+| **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary (good to have) | Not built | |
 | **Bonus** Notifications, offline scorecard, voice questions | Not built | |
@@ -239,6 +247,27 @@ The 113 tests cover, among others: two servers on one database, killing the serv
 | Server memory, highest | 302 MB | 400 MB |
 | Longest time between two balls | 2.49 s | 3 s |
 
+### Live link, 25 December 2026
+
+**One run of 3 minutes: 73 balls to 50 viewers, all on one Mac with an unstable connection.** No ball was missing, repeated or out of order, and no viewer was disconnected unexpectedly. Delivery time runs from the moment a ball is bowled until it arrives, and assumes that both clocks agree.
+
+| Deliveries | Number | Later than 1 second |
+|---|---|---|
+| All: 73 balls to 50 viewers | 3,650 | |
+| Replay after reconnecting: 6 missed balls to each of 10 viewers | 60 | Not timed as live balls |
+| **Timed: all the others** | **3,590** | **10** |
+| The first ball, bowled while viewers were still connecting | 50 of the 3,590 | At least 1, slowest 1,103 ms |
+| **Live: the other 72 balls, to viewers already connected** | 3,540 of the 3,590 | **At least 1, slowest 1,161 ms** |
+
+- **The first ball is connection setup and not a live failure.** 34 of the 50 viewers connected only after it was bowled, the last one 1,070 ms after.
+- **The 59th ball is a real live delay.** It took 1,161 ms to reach its last viewer, although all 50 had been connected for more than a minute. The cause is not known.
+- **The 10 late deliveries were on these two balls only.** The test did not record how they divide, so between 1 and 9 of the 3,540 live deliveries were late. One is enough: **the 1-second rule is not proven.** A corrected second run is planned.
+- **Typical delivery time:** median 162 ms, 99% within 339 ms. Both are for the 3,590 timed deliveries, so they include the first ball.
+- **Reconnecting:** 10 viewers were cut off for 15 seconds. All got their 6 missed balls within 0.33 seconds of reconnecting.
+- **Server:** CPU at most 0.05 of a core, memory at most 266 MB.
+
+**Login limit, a separate check:** after 5 wrong logins a Mac was blocked, and a phone on another network could still try. This shows that visitors on two networks are told apart. It was not a test of the site in a mobile browser.
+
 ### Chat moderation with the real models, 23 December 2026
 
 | Model, in the order they are asked | Right |
@@ -270,6 +299,8 @@ The 113 tests cover, among others: two servers on one database, killing the serv
 
 Every group had to reach its mark, so the test was **not passed**. The AI answered "How much is the match?" with the score and "What is the match on?" with a summary. Our code now refuses both without asking the AI. That was checked with a fake AI only.
 
+**One real question came later,** on 25 December in a local check: "How are the Hawks doing?" The AI picked the right meaning, and our code's figures matched the database. One question is not a second test, so the result stays 15 of 17.
+
 ## Project Ownership and Development Contribution
 
 **Project Lead and Primary Developer: Mithran K M**
@@ -292,15 +323,15 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | Who | Role | Did |
 |---|---|---|
 | **Mithran K M** | Project Lead and Primary Developer | Product ownership and requirements, architecture and engineering decisions, implementation direction, code and test review, technical validation and release decisions |
-| **Claude Code** (Opus 5.6) | Primary coding and repository-execution assistant | Implementation, debugging, testing and code changes, under my direction |
-| **ChatGPT** (GPT-6) | Adviser | Architecture discussions, independent technical reviews, design and security analysis, test strategy, debugging guidance, documentation review, implementation prompts and release planning |
+| **Claude Code** (Opus 5.6) | Primary coding and repository-execution assistant | Implementation, debugging, testing, code changes and Railway setup, under my direction |
+| **ChatGPT** (GPT-6) | Adviser | Planning and architecture discussions, independent engineering reviews, design and security analysis, test strategy, debugging and deployment guidance, documentation review, implementation prompts and release planning |
 | **Groq models** | Part of the product | Commentary sentences, chat moderation, and sorting unclear questions in Ask the match |
 
 ## AI usage log
 
 | Date | Tool | Used for |
 |---|---|---|
-| 21 to 25 Dec 2026 | ChatGPT (GPT-6) | Architecture discussions, technical and security reviews, test strategy and debugging guidance, preparing implementation prompts for Claude Code, documentation review and release planning. **It did not directly change repository files, or run the project's tests, commits or deployments** |
+| 21 to 25 Dec 2026 | ChatGPT (GPT-6) | Planning and architecture discussions, engineering and security reviews, test strategy, debugging and deployment guidance, preparing implementation prompts for Claude Code, documentation review and release planning. **It did not directly change repository files, or run the project's tests, commits or deployments** |
 | 22 to 23 Dec 2026 | Claude Code (Opus 5.6) | Architecture planning, server, web page and tests |
 | 23 Dec 2026 | Groq, `gpt-oss-120b` | Wrote the commentary sentences |
 | 23 Dec 2026 | Groq, `gpt-oss-20b` and `qwen3.8-27b` | Tried for commentary. None of their sentences are used |
@@ -308,11 +339,15 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Fairer replays, commentary catalogue, Ask the match, visitor limits |
 | 24 Dec 2026 | Groq, `gpt-oss-120b` | The test of 17 questions |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
+| 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
+| 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment |
+| 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
 
-- **Not deployed, and not measured over the internet.**
-- **AI limits of the free plan:** about 300 chat checks and 90 unclear questions a day. After that chat stops until the limit resets, and unclear questions get a partial answer.
+- **The 1-second rule is not proven on the live link.** [One live ball was late](#live-link-25-december-2026).
+- **AI limits of the free plan:** Groq allows 100 requests a day for each model. Chat uses three models and stops when none of them can answer. For unclear questions our own limit is 90 a day, and after that they get a partial answer.
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
 - **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
 - **A finished match can be read for only about 2.3 seconds,** until the next one starts. Older matches have no screen.
@@ -325,5 +360,5 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 
 ## What comes next
 
-1. Deploy it, and run the load test on the live link.
+1. Repeat the 50-viewer test on the live link from a steadier network.
 2. Only when that is stable: G1, two servers that share chat through Redis, and G2, an AI summary of an innings with figures from our code only.

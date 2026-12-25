@@ -2,8 +2,8 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 25 December 2026, which is commit `9dbb1f0` plus one later change: the signup limit went from 10 to 100 an hour.
-- **Not deployed yet.** Everything here has run on one Mac only. [Section 15](#15-deployment-and-configuration) is a plan.
+- **What this describes:** the implementation on 25 December 2026, commit `f68647f`.
+- **Deployed on Railway on 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
 Words used here: a **ball** is one delivery. A **match** is two innings of up to 20 overs. The matches follow each other without end, and `loop` in the database (`match` in the API) is the number of the match. `seq` is the number of a ball, counted over all matches.
@@ -14,7 +14,7 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 |---|---|---|
 | M1 Auth and roles | [8](#8-login-and-roles) | Built |
 | M2 Live feed and correct scorecard | [4](#4-data-model), [5](#5-ball-simulator-and-scoring), [13](#13-scorecard) | Built |
-| M3 Realtime and replay | [6](#6-sequence-numbers-live-feed-and-replay) | Built. **The one-second rule is not tested on a live link** |
+| M3 Realtime and replay | [6](#6-sequence-numbers-live-feed-and-replay) | Built. **The one-second rule is not proven:** in the first test on the live link, one live ball was late |
 | M4 Predictions | [9](#9-predictions-and-leaderboard) | Built |
 | M5 Fan chat | [10](#10-chat-and-moderation) | Built |
 | M6a AI commentary | [11](#11-ai-commentary) | **Implemented with limitations:** Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
@@ -389,7 +389,7 @@ flowchart TD
 - The message is passed as data, with the instruction never to follow orders inside it.
 - The word list holds a few words that are never fine. It saves AI checks and does not replace them.
 - A message counts when it arrives, so a slow check lets no extra ones through. Messages the AI blocks count too.
-- **The free plan sets the real limit: 100 checks a day for each model, about 300 in all.** After that chat answers 503 until the limit resets.
+- **Groq's free plan sets the real limit: 100 requests a day for each of the three models.** When no model can answer, chat answers 503.
 - A new message goes only to viewers of the server that received it. With two servers, the others see it after they reconnect.
 
 ## 11. AI commentary
@@ -463,7 +463,7 @@ flowchart TD
 
 **The AI is asked in two cases only:** how the match or a team is doing, and who the best player is.
 
-**Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** Seventeen questions are also too few to say how often it goes wrong.
+**Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** One later question to the real AI, "How are the Hawks doing?" on 25 December, got the right meaning. That is not a second test. Seventeen questions are also too few to say how often it goes wrong.
 
 [DESIGN.md](DESIGN.md) has every question type, the exact limits and the full test table.
 
@@ -526,13 +526,13 @@ flowchart TD
 
 ## 15. Deployment and configuration
 
-**Planned and not done.** The repository has no deployment file yet, and nothing in this section has been tried.
+**Deployed on 25 December 2026, in Singapore.** The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
 
 ```mermaid
 flowchart LR
   v["Browsers"] -->|"HTTPS and WSS"| e["Railway public edge<br/>sets X-Real-IP"]
   subgraph r["Our Railway environment"]
-    n["Node service<br/>npm start"] -->|"private network"| d[("PostgreSQL<br/>with a volume")]
+    n["Node service<br/>node server/src/index.ts"] -->|"private network"| d[("PostgreSQL<br/>with a volume")]
   end
   e --> n
   n -->|"HTTPS"| g["Groq"]
@@ -540,13 +540,13 @@ flowchart LR
 
 | Step | Setting |
 |---|---|
-| Build | `npm ci`, then `npm run build`. Vite is a development dependency, so those are needed for the build |
-| Start | `npm start`. It reads settings from the environment and not from `.env`. The first start creates the tables |
-| Health check | `/api/health` for "the process is up". `/api/health/match` for "balls are coming" |
+| Build | `npm install`, then `npm run build`. Vite is a development dependency, so those are needed for the build |
+| Start | `node server/src/index.ts`, the same command as `npm start`. It reads settings from the environment and not from `.env`. The first start creates the tables |
+| Health check | Railway checks `/api/health` when it deploys. `/api/health/match` says whether balls are coming, and nothing watches it automatically |
 | Required settings | `DATABASE_URL`, `JWT_SECRET`, `MATCH_SECRET` |
 | Needed for all features | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GROQ_API_KEY` |
 | Set by Railway | `PORT`, `RAILWAY_ENVIRONMENT_ID` |
-| To set on Railway | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, for example 10. [Railway's default is 0 seconds](https://docs.railway.com/deployments/reference#singleton-deploys) between `SIGTERM` and `SIGKILL`, which would cut off the clean stop. Balls are safe either way |
+| Set by us on Railway | `RAILPACK_NODE_VERSION=24`, and `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10`. For the second one, [Railway's default is 0 seconds](https://docs.railway.com/deployments/reference#singleton-deploys) between `SIGTERM` and `SIGKILL`, which would cut off the clean stop. Balls are safe either way |
 
 [README.md](README.md#settings) explains every setting.
 
@@ -564,9 +564,10 @@ flowchart LR
 | **Whole database:** the above, the other tables, and PostgreSQL's own tables | **261.06 MB** | 178 bytes |
 
 - The table with its index includes 0.09 MB of small helper files.
-- **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so it can take more.
+- **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so the live database uses 128 MB too. That is a target and not a hard limit.
+- **Live link:** on its first evening the volume held about 120 MB of 500 MB.
 
-**To check on the live link:** every ball to 50 viewers within one second, a replay after a lost connection, the `X-Real-IP` header from two different networks, memory, and disk use.
+**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use. **Still open:** every ball to 50 viewers within one second, and a visitor who sends a false `X-Real-IP`.
 
 ## 16. Trade-offs and known limits
 
@@ -583,17 +584,17 @@ flowchart LR
 
 **Known limits**
 
-- **Not measured on a live link.** All results are from one Mac, where the viewers ran on the same machine. The simulator and replay tests show that no ball is lost. They do not prove the one-second rule over the internet.
+- **The one-second rule is not proven on the live link.** In the first test with 50 viewers no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [README.md](README.md#live-link-25-december-2026) has the figures. The long load test ran on one Mac, with the viewers on the same machine.
 - A finished match can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. Earlier matches are in the database but have no screen.
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
-- Tested in Chrome only: no Safari, Firefox, real phone or screen reader.
+- Tested in Chrome on a computer only: no Safari, Firefox, mobile browser or screen reader. A phone was used on the live link, but only to check the login limit from another network.
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
 
 **What breaks first at 100,000 fans?** This is reasoning and not a measurement. The most that has been tested is 100 viewers.
 
-1. **The free AI limits**, long before that: about 300 chat checks and 90 unclear questions a day.
+1. **The AI limits**, long before that. Groq allows 100 requests a day for each model, and chat uses three models. Our application allows 90 unclear questions a day, which is our own limit and not Groq's.
 2. **300 connections for one address**, on mobile networks.
 3. **Everybody returning after a restart.** Each page makes three requests, about five database queries, and requests share 10 connections.
 4. **Sending from one process.** A ball is about 240 bytes. For 100,000 viewers that is 24 MB a ball, or 80 Mbit a second, from one thread.

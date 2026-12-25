@@ -113,7 +113,10 @@ One run with `gpt-oss-120b`: 17 requests, no second tries. The pass marks were f
 - Median reply 555 ms, slowest 788 ms. 6,107 tokens in all.
 
 **What changed after it:** our code now refuses all four D2 questions, so the AI is not asked. The 17 replies are kept as a test in
-`tests/ask.test.ts`. **The changed code has not been tested with the real AI**, so this is still the only real result, and it is a fail.
+`tests/ask.test.ts`. The changed code has been tested with a fake AI.
+
+**One real question later:** on 25 December "How are the Hawks doing?" was answered correctly. That was a single check and not a formal test.
+**The only formal test with the real AI is still the one above: 15 of 17, not passed.**
 Seventeen questions show that a problem exists, not how often it happens.
 
 ## Who a visitor is
@@ -129,7 +132,8 @@ Seventeen questions show that a problem exists, not how often it happens.
 - IPv4 written as IPv6 is the same visitor. IPv6 addresses are grouped by /64, because one home has that many.
 - If the header is missing or wrong on Railway, visitors share the address of the proxy, and the server says so once in its log.
 
-**Not checked yet:** the header on a real Railway link. Railway says these details may change.
+**Checked on the live link:** visitors on two networks are told apart. **Not checked:** a visitor who sends a false `X-Real-IP`.
+Railway says these details may change.
 
 ## Scorecard
 
