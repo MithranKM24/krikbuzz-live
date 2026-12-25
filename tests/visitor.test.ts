@@ -1,4 +1,4 @@
-import { emptyDatabase, post, startServer } from './setup.ts';
+import { emptyDatabase, startServer } from './setup.ts';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { before, test } from 'node:test';
@@ -57,7 +57,11 @@ test('a limiter forgets old entries, and never holds more than it may', (t) => {
 test('on Railway, logins and sockets are limited by the same address, and one visitor never uses up the limit of another', { timeout: 40_000 }, async () => {
   const server = await startServer({ RAILWAY_ENVIRONMENT_ID: 'test' });
   const at = `http://localhost:${server.port}`;
-  await post(`${at}/api/auth/signup`, { email: 'edge@example.com', password: 'secret1', name: 'Edge' });
+  await fetch(`${at}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.7' }, // Railway always sends it
+    body: JSON.stringify({ email: 'edge@example.com', password: 'secret1', name: 'Edge' }),
+  });
   // http.request, because fetch does not let us choose the Host
   const login = (ip: string, password: string, more = {}) => new Promise<number>((done, fail) => {
     const req = request(`${at}/api/auth/login`, { method: 'POST', headers: { host: 'krikbuzz.up.railway.app', 'content-type': 'application/json', 'x-real-ip': ip, ...more } }, (res) => { res.resume(); done(res.statusCode!); });

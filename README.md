@@ -154,7 +154,7 @@ The address is `http://localhost:3000` on your computer. Requests and answers ar
 | Method and path | Login | Send | Answer | Errors |
 |---|---|---|---|---|
 | `GET /api/health` | | | `{"status":"ok"}` | |
-| `POST /api/auth/signup` | | `email`, `password` (6 or more), `name` | 201 `{token, user}` | 400, 409 |
+| `POST /api/auth/signup` | | `email`, `password` (6 or more), `name` | 201 `{token, user}` | 400, 409, 429 |
 | `POST /api/auth/login` | | `email`, `password` | `{token, user}` | 400, 401, 429 |
 | `GET /api/matches` | | | `{matches: [...]}` | |
 | `GET /api/matches/:id/balls?since=<seq>` | | | `{balls: [...]}`, every ball after `seq` | 400, 404 |
@@ -314,7 +314,8 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
 - **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
 - **A finished match can be read for only about 2.3 seconds,** until the next one starts. Older matches have no screen.
-- **Signup has no limit, no email check and no password reset.** Reading data has no limit either.
+- **Signup is limited to 10 attempts an hour from one address,** and refused attempts count too. The count is in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many. People who share a network also share the 10.
+- **There is no email check and no password reset,** and reading data has no limit.
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
 - **Chat messages and unclear questions are sent to Groq.**
 

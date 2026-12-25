@@ -115,7 +115,7 @@ flowchart TD
 ```
 
 - Input is checked with zod. Fields we do not know are dropped, for example a `role` sent to signup.
-- The exact order of the checks inside a module differs a little. Ask the match counts a request before it reads the question, so an empty question counts too.
+- The exact order of the checks inside a module differs a little. Ask the match counts a request before it reads the question, so an empty question counts too. A signup is counted even before its body is read, so broken JSON counts too.
 - Handlers are `async`. Express 5 passes their errors to `onError`, so none is lost.
 
 **Start** (`index.ts`): settings, tables, admin account, demo match, commentary sentences, hub, simulator, and only then the port. A missing or weak setting stops the start with the name of the setting.
@@ -330,12 +330,14 @@ One run of each on one Mac, 24 December, with 60,000 balls of history. The slowe
 - **The only way to get an admin** is `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the server starts. Changing the password there and restarting changes it.
 - **Admin requests are checked twice:** the token must be from an admin login, and the account must still be an admin in the database. So taking the role away works at once.
 - **Failed logins:** 5 in 15 minutes for one email from one address.
+- **Signups:** 10 attempts an hour from one address, then 429. Refused attempts count too, for example a duplicate email. Attempts that get the 429 do not make the wait longer.
 
 What this does not cover:
 
 - A fan's token stays valid until it runs out. There is no list of cancelled tokens. Changing `JWT_SECRET` logs everybody out.
 - The token is in `localStorage`, so a foreign script on the page could read it. The content security policy allows only our own scripts, which is the protection against that.
-- **Signup has no limit**, there is no email check and no password reset.
+- **The signup limit is small protection.** It is counted in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many. People who share a network also share the 10.
+- There is no email check and no password reset.
 
 ## 9. Predictions and leaderboard
 
@@ -501,6 +503,7 @@ flowchart TD
 | Request body, message from a WebSocket client | 10 kB, 1 kB |
 | WebSocket connections from one address | 300 |
 | Failed logins for one email from one address | 5 in 15 minutes |
+| Signup attempts from one address | 10 an hour |
 | Chat messages of one fan | 5 in 10 seconds, 60 a day, 300 characters each |
 | Questions to Ask the match | 300 a minute from one address, 60 from one user, 200 characters each |
 | Questions passed on to the AI | 3 at the same time, 8 a minute, 90 a day. Of these 45 a day from one address and 20 from one user |
@@ -513,7 +516,7 @@ flowchart TD
 
 **Headers:** the content security policy lets the page run only our own scripts, and other sites cannot show it in a frame. What a visitor sends reaches SQL only as parameters.
 
-**Not protected:** signup and all `GET` requests have no limit. `since=0` sends the whole history to anyone who asks, which costs traffic.
+**Not protected:** `GET` requests have no limit. `since=0` sends the whole history to anyone who asks, which costs traffic.
 
 ## 15. Deployment and configuration
 

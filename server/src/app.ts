@@ -2,13 +2,14 @@ import express from 'express';
 import { db } from './db.ts';
 import { HttpError, onError } from './http.ts';
 import { ask } from './modules/ask/ask.ts';
-import { auth } from './modules/auth/auth.ts';
+import { auth, limitSignups } from './modules/auth/auth.ts';
 import { chat } from './modules/chat/chat.ts';
 import { matches } from './modules/matches/matches.ts';
 import { predictions } from './modules/predictions/predictions.ts';
 
 export const app = express();
 app.disable('x-powered-by');
+app.post('/api/auth/signup', limitSignups);
 app.use(express.json({ limit: '10kb' }));
 
 app.get('/api/health', (_req, res) => void res.json({ status: 'ok' }));

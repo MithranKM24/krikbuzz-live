@@ -1,14 +1,14 @@
 import { emptyDatabase, env, post } from './setup.ts';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import { newMatch, openOver, type State } from '../shared/cricket.ts';
 import { app } from '../server/src/app.ts';
 import { config } from '../server/src/config.ts';
 import { applySchema, db, feedDb, tx } from '../server/src/db.ts';
-import { ensureAdmin } from '../server/src/modules/auth/auth.ts';
+import { ensureAdmin, signups } from '../server/src/modules/auth/auth.ts';
 import { bowlDue, ensureDemoMatch } from '../server/src/modules/feed/bowl.ts';
 
 const server = createServer(app);
@@ -24,6 +24,7 @@ before(async () => {
   api = `http://localhost:${(server.address() as AddressInfo).port}/api`;
 });
 after(async () => { server.close(); await Promise.all([db.end(), feedDb.end()]); });
+beforeEach(() => signups.clearAll()); // all tests share one address
 
 const status = async (r: Promise<Response>) => (await r).status;
 const newFan = async () => (await (await post(`${api}/auth/signup`, { email: `fan${++fans}@example.com`, password: 'secret1', name: 'Fan' })).json()) as any;
@@ -101,6 +102,59 @@ test('failed logins are limited, even when sent together', async () => {
   const tries = await Promise.all(Array.from({ length: 12 }, () => status(post(`${api}/auth/login`, { email: user.email, password: 'wrong!' }))));
   assert.equal(tries.filter((s) => s === 401).length, 5);
   assert.equal(await status(post(`${api}/auth/login`, { email: user.email, password: 'secret1' })), 429);
+});
+
+const accounts = async (): Promise<number> => (await db.query('SELECT count(*)::int AS n FROM users')).rows[0].n;
+
+test('ten signup attempts an hour for each address: refused ones count, and the eleventh gets 429 and no account', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  config.RAILWAY_ENVIRONMENT_ID = 'test'; // so X-Real-IP says who the visitor is
+  t.after(() => { config.RAILWAY_ENVIRONMENT_ID = undefined; });
+  const send = (ip: string, body: unknown, path = '/auth/signup') =>
+    fetch(api + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': ip }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const person = (name: string) => ({ email: `${name}@example.com`, password: 'secret1', name });
+  const [ip, other] = ['203.0.113.7', '203.0.113.8'];
+
+  const first = await send(ip, { ...person('limit1'), role: 'admin' });
+  assert.equal(first.status, 201);
+  assert.equal(((await first.json()) as any).user.role, 'fan');
+  const refused = [person('limit1'), { ...person('limit2'), email: 'nope' }, { ...person('limit2'), password: '123' }, {}, '{bad', 'x'.repeat(11_000)];
+  const codes = [];
+  for (const body of [...refused, person('limit2'), person('limit3'), person('limit4')]) codes.push(await status(send(ip, body)));
+  assert.deepEqual(codes, [409, 400, 400, 400, 400, 413, 201, 201, 201]); // attempts 2 to 10 still get their usual answers
+
+  const before = await accounts();
+  const eleventh = await send(ip, person('limit5'));
+  assert.equal(eleventh.status, 429);
+  assert.deepEqual(await eleventh.json(), { error: 'Too many signups from your network. Try again in an hour' });
+  for (const body of refused) assert.equal(await status(send(ip, body)), 429);
+  assert.equal(await status(send(`::ffff:${ip}`, person('limit5'))), 429, 'the same address, written differently');
+  for (const path of ['/auth/signup/', '/AUTH/SignUp']) assert.equal(await status(send(ip, person('limit5'), path)), 429, path);
+  assert.equal(await accounts(), before);
+
+  // Logins have their own limit, in both directions, and another address has its own signups.
+  assert.equal(await status(send(ip, person('limit1'), '/auth/login')), 200);
+  for (const expected of [401, 401, 401, 401, 401, 429]) assert.equal(await status(send(other, { ...person('limit1'), password: 'wrong!' }, '/auth/login')), expected);
+  assert.equal(await status(send(other, person('limit5'))), 201);
+
+  t.mock.timers.tick(59 * 60_000);
+  for (let i = 0; i < 10; i++) assert.equal(await status(send(ip, person('limit6'))), 429);
+  t.mock.timers.tick(60_000);
+  assert.equal(await status(send(ip, person('limit6'))), 201, 'an hour after the first ten, and refused attempts did not make it longer');
+});
+
+test('signups sent together cannot pass the limit, also not with a made-up address in a header', async () => {
+  const before = await accounts();
+  const url = `${api.replace('localhost', '127.0.0.1')}/auth/signup`; // localhost can be two addresses, IPv4 and IPv6
+  // http.request, because fetch does not let us choose the Host, and headers are never believed for a private one
+  const codes = await Promise.all(Array.from({ length: 30 }, (_, i) => new Promise<number>((done, fail) => {
+    const headers = { host: 'krikbuzz.up.railway.app', 'content-type': 'application/json', 'x-real-ip': `203.0.113.${i}`, 'x-forwarded-for': `198.51.100.${i}` };
+    const req = request(url, { method: 'POST', headers }, (res) => { res.resume(); done(res.statusCode!); });
+    req.on('error', fail);
+    req.end(JSON.stringify({ email: `together${i}@example.com`, password: 'secret1', name: 'Fan' }));
+  })));
+  assert.deepEqual([codes.filter((s) => s === 201).length, codes.filter((s) => s === 429).length], [10, 20]);
+  assert.equal(await accounts(), before + 10);
 });
 
 test('only the next over can be predicted, once per fan', async () => {
