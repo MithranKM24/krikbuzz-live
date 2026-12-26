@@ -143,9 +143,9 @@ pg_dump "$DATABASE_URL" > backup.sql
 
 | Role | Email | Password |
 |---|---|---|
-| Fan 1 | `TO CONFIRM` | `TO CONFIRM` |
-| Fan 2 | `TO CONFIRM` | `TO CONFIRM` |
-| Fan 3 | `TO CONFIRM` | `TO CONFIRM` |
+| Fan 1, for evaluators | `fan1@example.com` | `fan1@123` |
+| Fan 2, for evaluators | `fan2@example.com` | `fan2@123` |
+| Fan 3, for evaluators | `fan3@example.com` | `fan3@123` |
 | Admin | Not published here | `TO CONFIRM`: how it is sent to the evaluators |
 
 - **Anyone can create a fan account** with "Log in", then "I am new here, create an account".
