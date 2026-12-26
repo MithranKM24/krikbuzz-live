@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `afe0864` of 26 December, which has everything described here as built, except the [innings summary](#innings-summary).
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `a213283` of 26 December, which has everything described here as built.
 - **Deployed on Railway since 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -22,7 +22,7 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 | M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
 | Bonus: voice questions | [12](#12-ask-the-match) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
 | Bonus: offline scorecard (PWA) | [13](#offline-scorecard) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
-| G2 AI innings summary (good to have) | [13](#innings-summary) | Built, completed on 26 December, not live yet. **Its sentences were written ahead by an AI and reviewed by a person.** No AI is asked when an innings ends |
+| G2 AI innings summary (good to have) | [13](#innings-summary) | Built and live. **Its sentences were written ahead by an AI and reviewed by a person.** No AI is asked when an innings ends. Checked on the live link with a script, in Chrome on one computer only |
 | G1 Two hubs with Redis, wicket notifications (bonus) | [16](#16-trade-offs-and-known-limits) | Not built |
 
 These are **our own safeguards**, which the assignment does not ask for: taking turns during replays (section 7), budgets for the free AI plan (10 and 12), the word list before the AI check (10), one shared rule for who a visitor is (14), the content security policy (14), and the check that a match is really moving, `/api/health/match`.
@@ -494,7 +494,7 @@ flowchart TD
 
 > **No AI writes a summary when an innings ends.** An AI wrote the sentences ahead of play, and a person reviewed them and corrected some. Our code finds the highlights, picks the sentences and puts the facts in.
 
-This was completed on 26 December and is not on the live link yet. The page works it out from the balls it already has. The server, the API and the database did not change for it, and nothing about it is stored there.
+This was completed on 26 December and has been on the live link since that day. The page works it out from the balls it already has. The server, the API and the database did not change for it, and nothing about it is stored there.
 
 ```mermaid
 flowchart LR
@@ -565,18 +565,27 @@ The price is that this is not a new summary for each innings. It says which fact
 - Both are announced to screen readers. A real screen reader has not been tried.
 - The saved [offline scorecard](#offline-scorecard) does not include the summary.
 
-**Tests**
+**Automatic tests,** run on one Mac before the deployment:
 
 - **Highlights:** worked out by hand for special innings. For 400 simulated matches PostgreSQL finds them a second time, with SQL that shares no code with `shared/`.
 - **Sentences:** the approved ones and no others, false ones refused, and the names and numbers in the summaries of 4,000 innings.
 - **Time:** after every ball of 60 matches, a summary is there from the last ball of an innings and never before.
 - **In Chrome:** five widths from 320 to 1,200 pixels, the longest names, a refresh, a lost connection, Close and Escape, and someone writing in Ask or Chat.
 
+**Checked on the live link** on 26 December, after the deployment. A script read the public page in headless Chrome and the public ball data. It is not one of the automatic tests, and not a check by hand.
+
+- **Two real summaries,** both innings of match 58. All six highlights, both scores, the overs and the run rates equal a separate calculation from the balls, and the Scorecard tab. The public ball data does not name the second batter, so the names in the two partnerships could only be compared with the Scorecard tab.
+- **Both said "AI",** which is right, because nobody was equal.
+- **The panel** at the end of the match closed by itself after 9.0 seconds.
+- **Not seen there yet:** the label "Template", the moment when the first summary appears (the page was opened during the second innings), and "Close" and Escape. For these there are only the automatic tests.
+
+[README.md](README.md#live-link-26-december-2026-innings-summary) has all checks of that deployment.
+
 **Known limits**
 
 - Four of the six highlights have one sentence only, so the wording repeats from innings to innings.
 - On a screen 320 pixels wide the panel can cover the prediction buttons at some scroll positions.
-- Safari, Firefox and real phones have not been tested.
+- Safari, Firefox and real phones have not been tested. The check on the live link was in Chrome on one computer, at one window size.
 
 ### Offline scorecard
 
@@ -667,7 +676,7 @@ The page can be installed as an app and opens without a connection. This has bee
 
 ## 15. Deployment and configuration
 
-**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard. The innings summary is not deployed yet. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
+**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard, and a third on the same day added the innings summary, with commit `a213283`. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
 
 ```mermaid
 flowchart LR
@@ -708,7 +717,9 @@ flowchart LR
 - **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so the live database uses 128 MB too. That is a target and not a hard limit.
 - **Live link:** on its first evening the volume held about 120 MB of 500 MB.
 
-**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, a deployment during which one viewer lost no ball, and voice input and the offline scorecard by hand in Chrome on one computer. **Still open:** every ball to 50 viewers within one second, and a visitor who sends a false `X-Real-IP`.
+**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and two deployments during which one viewer lost no ball. In Chrome on one computer: voice input and the offline scorecard by hand, and the innings summary with a script. **Still open:** every ball to 50 viewers within one second, for which the corrected repeat of the 50-viewer test is still to be done, and a visitor who sends a false `X-Real-IP`.
+
+**What a restart does to a viewer.** In the third deployment the server closed the connection, and the viewer reconnected by itself. It was without a ball for 3.8 seconds, and got the one it had missed 1.4 seconds after it was bowled. That is the recovery after a restart and not the normal delivery time. The other 117 balls took 0.51 seconds at most, but one viewer says nothing about 50.
 
 ## 16. Trade-offs and known limits
 
@@ -727,7 +738,7 @@ flowchart LR
 
 **Known limits**
 
-- **The one-second rule is not proven on the live link.** In the first test with 50 viewers no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [README.md](README.md#live-link-25-december-2026) has the figures. The long load test ran on one Mac, with the viewers on the same machine.
+- **The one-second rule is not proven on the live link.** In the first test with 50 viewers no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [README.md](README.md#live-link-25-december-2026) has the figures. The long load test ran on one Mac, with the viewers on the same machine. The corrected repeat with 50 viewers on the live link is still to be done.
 - A finished scorecard can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. The panel with the result and three highlights stays for 9 seconds. Earlier matches are in the database but have no screen.
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
 - Tested in Chrome on a computer only: no Safari, Firefox, mobile browser or screen reader. A phone was used on the live link, but only to check the login limit from another network.

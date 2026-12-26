@@ -146,4 +146,6 @@ simulator's own rules, which gives the same balls the server saved. A test compa
 - **Maiden:** six legal balls by one bowler with nothing charged to the bowler. Byes and leg byes do not spoil one. An unfinished over is never one.
 - A batter who is out is shown with how and the bowler. Fielders are not recorded, so none is named.
 - A new batter is shown from the moment the last one is out.
-- **A finished match can be read only until the next one starts, 2.3 seconds later.** The page keeps one match at a time.
+- **A finished match can be read only until the next one starts, about 2.3 seconds later.** The page keeps one match at a time, so the first ball
+  of the next match replaces the scoreboard, the balls and the scorecard. Only the panel of the innings summary stays longer: it shows the
+  result and three highlights for 9 seconds, also over the start of the next match. "Close" or Escape removes it sooner.

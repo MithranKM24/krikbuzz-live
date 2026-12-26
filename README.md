@@ -2,7 +2,7 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Live on Railway since 25 December 2026.** The live app runs commit `afe0864` of 26 December. It includes two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). Both were checked by hand on the live link, in Chrome on one computer. **The [innings summary](#innings-summary) is newer and not on the live link yet.**
+**Live on Railway since 25 December 2026.** The live app runs commit `a213283` of 26 December. It includes the [innings summary](#innings-summary) and two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). On the live link the summary was checked with a script and the two bonus features by hand, all in Chrome on one computer.
 
 | | |
 |---|---|
@@ -34,7 +34,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 ## Feature status
 
-"Built" means that it works and is tested on one computer. On the live link we have checked only the live feed, reconnecting, the login limit and the admin login, and since [26 December](#live-link-26-december-2026) voice input and the offline scorecard. **Signup, predictions, chat and the answers of Ask the match have not been checked there yet.**
+"Built" means that it works and is tested on one computer. On the live link, manual checks confirmed that three fan accounts could sign up and log in, the scoreboard and ball feed updated live, predictions could be submitted and points appeared on the leaderboard, fan chat worked, and Ask the Match returned a top-scorer answer. The admin login was also checked manually. Voice input and the offline scorecard were separately checked manually on 26 December. Reconnection and the login limit were checked separately. **The G2 production checks were more limited:** a script using headless Chrome inspected two real innings summaries. Signup, predictions, chat and Ask the Match were not part of those G2 checks.
 
 | Assignment requirement | Status | Good to know |
 |---|---|---|
@@ -47,7 +47,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI. Only one real question has followed, which is not a new test |
 | **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
-| **G2** AI innings summary with 3 highlights (good to have) | **Built**, completed on 26 December. Not on the live link yet | Three highlights with figures from the stored balls. The sentences were written ahead by an AI and reviewed by a person, who corrected 3 of the 13. **No AI is asked when an innings ends.** [Innings summary](#innings-summary) |
+| **G2** AI innings summary with 3 highlights (good to have) | **Built and live**, completed and deployed on 26 December | Three highlights with figures from the stored balls, labelled "AI" or "Template". At the end of a match they stay in a panel for 9 seconds. The sentences were written ahead by an AI and reviewed by a person, who corrected 3 of the 13. **No AI is asked when an innings ends.** Checked on the live link in Chrome on one computer only. [Innings summary](#innings-summary) |
 | **Bonus** Voice questions | **Built and live** | A "Speak" button in the Ask tab fills the question box. You send the question yourself. Checked by hand in Chrome on one computer only. [Voice input](#voice-input) |
 | **Bonus** Offline scorecard, as an installable web app (PWA) | **Built and live** | Without a connection the page opens and shows the last saved scorecard, marked as not live. Checked by hand in Chrome on one computer only. [Offline scorecard](#offline-scorecard) |
 | **Bonus** Notifications | Not built | |
@@ -321,6 +321,31 @@ Checks during and after the deployment of commit `afe0864`. The first six were m
 
 One viewer says nothing about 50, so the 1-second rule is still not proven. Other browsers and phones, signup, predictions, chat and the answers of Ask the match were not part of these checks.
 
+### Live link, 26 December 2026, innings summary
+
+Checks of the deployment of commit `a213283`, at 04:58 IST. **They were made with a script and headless Chrome, which only read data.** They are separate from the automatic tests above, and are not a check by hand.
+
+| Check | Result |
+|---|---|
+| Homepage, both health checks, scripts, styles, manifest, icons and service worker | All answered, and the files are identical to the tested build |
+| Live balls to one viewer | 12 in 30 seconds, none missing or repeated |
+| Reconnecting after 15 seconds | All 6 missed balls within 0.4 seconds of connecting |
+| One viewer from before the deployment until after it | 118 balls in about 5 minutes, none missing or repeated |
+| **Two real innings summaries,** both innings of match 58 | **All six highlights and both scores were right.** They equal a separate calculation from the public ball data, and the Scorecard tab |
+| The label | "AI" on both, which is right |
+| The panel at the end of the match | Closed by itself after 9.0 seconds |
+
+**What these checks do not show:**
+
+- **The label "Template" has not been seen on the live link yet,** only in the tests.
+- **The moment when the first summary appears was not seen.** The page was opened when the second innings had already begun, and the summary was there.
+- "Close" and Escape were only used in the browser test and not on the live link.
+- The public data does not name the second batter, so the names in the two partnerships could only be compared with the Scorecard tab.
+- It was Chrome on one computer, at one window size. Safari, Firefox and real phones have not been tested.
+- **The 1-second rule is still not proven.** One viewer says nothing about 50, and the corrected repeat of the 50-viewer test is still to be done.
+
+**One ball took 1.4 seconds, during the restart of the server.** The viewer was cut off, reconnected, and then got the ball it had missed. It was without a ball for 3.8 seconds. This is the recovery after a restart and not the normal delivery time: the other 117 balls took 0.51 seconds at most.
+
 ### Chat moderation with the real models, 23 December 2026
 
 | Model, in the order they are asked | Right |
@@ -357,11 +382,11 @@ Every group had to reach its mark, so the test was **not passed**. The AI answer
 
 ### Innings summary
 
-**Completed on 26 December 2026, and not on the live link yet.** When an innings ends, the page shows its score, overs, run rate and three highlights. This is one from a simulated innings:
+**On the live link since 26 December 2026, and [checked there](#live-link-26-december-2026-innings-summary) with a script, in Chrome on one computer.** When an innings ends, the page shows its score, overs, run rate and three highlights. This one was on the live link that day, after Coastal Kings had made 128/5:
 
-> 1. Kabir Stone contributed 51 runs from 33 balls, the most of any batter.
-> 2. With 4/32 in 4 overs, Eli Sharda led the bowling.
-> 3. 3 wickets fell in over 11, the most in any over, with Eli Sharda bowling.
+> 1. Arjun Vale contributed 37 runs from 32 balls, the most of any batter.
+> 2. With 2/35 in 4 overs, Zane Iyer led the bowling.
+> 3. Arjun Vale and Rohan Pike put on 48 runs off 38 balls, the top partnership.
 
 - **Where it is.** The summary of the first innings stands above the balls in the "Ball by ball" tab while the second innings is played. At the end of a match a panel shows the result and the highlights for 9 seconds, also over the start of the next match. "Close" or Escape removes it sooner.
 - **Every figure is calculated by our own code from the stored balls,** and most by the functions that the Scorecard tab uses. No AI calculates anything.
@@ -439,13 +464,13 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Scorecard tab, change to the next match, signup limit, documentation |
 | 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
-| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both. Then the innings summary: calculation, page, checks of the sentences, and tests |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both. Then the innings summary: calculation, page, checks of the sentences, tests, deployment and live checks |
 | 26 Dec 2026 | Groq, `gpt-oss-120b` | Two requests for the sentences of the innings summary, without any match data. A person approved 13 and corrected 3 of these |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
 
-- **The 1-second rule is not proven on the live link.** [One live ball was late](#live-link-25-december-2026).
+- **The 1-second rule is not proven on the live link.** [One live ball was late](#live-link-25-december-2026) in the test with 50 viewers. The corrected repeat of that test is still to be done.
 - **AI limits of the free plan:** Groq allows 100 requests a day for each model. Chat uses three models and stops when none of them can answer. For unclear questions our own limit is 90 a day, and after that they get a partial answer.
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
 - **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
