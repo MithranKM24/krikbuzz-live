@@ -466,6 +466,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
 | 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both. Then the innings summary: calculation, page, checks of the sentences, tests, deployment and live checks |
 | 26 Dec 2026 | Groq, `gpt-oss-120b` | Two requests for the sentences of the innings summary, without any match data. A person approved 13 and corrected 3 of these |
+| 26 Dec 2026 | Groq, chat moderation | Live Groq-assisted chat moderation testing in the live app, with a fan account for evaluators. 13 messages were tried: 12 were posted, and 1 abusive message was refused with a warning and not posted. These are messages and not requests to Groq: our word list can refuse a message without asking the AI, and one message can need more than one request |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 
 ## Known limitations
