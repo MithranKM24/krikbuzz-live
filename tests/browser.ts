@@ -619,6 +619,248 @@ try {
   await server.kill();
   console.log('tabs: two lists at 1440 px, one beside two open columns at 1600 px, one bar at the bottom at 390 px, and AI is named once');
 
+  // The keyboard of a phone, upright and on its side, in both ways that browsers have: the window gets smaller, or the keyboard lies over the page and only the visual viewport gets smaller.
+  // Headless Chrome has no keyboard. A page scale makes the visual viewport smaller here, and nothing but the page itself brings the field into view.
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }); // without it :focus does not count in a window that nobody has clicked on
+  const drawnTwice = (ms = 40) => js(`new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), ${ms}))`);
+  for (const tab of ['Ask', 'Chat']) for (const way of ['smaller', 'over'] as const) {
+    let what = '';
+    const phone = async (width: number, height: number, room = height) => {
+      what = `${tab}, ${width} x ${height}, ${room} px above the keyboard, ${way}`;
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: way === 'smaller' ? room : height, deviceScaleFactor: 2, mobile: true });
+      await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: way === 'over' ? height / room : 1 });
+      await drawnTwice();
+    };
+    const seen = async () => assert.deepEqual(await js(`(() => {
+      const f = document.querySelector('.chat form input'), r = f.getBoundingClientRect(), v = visualViewport, header = document.querySelector('.top').getBoundingClientRect().bottom;
+      return { focus: document.activeElement === f, below: r.top >= Math.max(v.offsetTop, header) - 1, above: r.bottom <= v.offsetTop + v.height + 1 };
+    })()`), { focus: true, below: true, above: true }, what);
+    const tapAt = (y: number) => js(`(() => { const f = document.querySelector('.chat form input'); f.blur(); scrollBy({ top: f.getBoundingClientRect().top - ${y}, behavior: 'instant' }); })()`).then(() => drawnTwice());
+    const focus = () => js(`document.querySelector('.chat form input').focus({ preventScroll: true })`).then(() => drawnTwice());
+    const y = () => js<number>('Math.round(scrollY)');
+    const spots = () => js(`[...document.querySelectorAll('.picks button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height].map(Math.round).join(' '); }).join(', ')`);
+    const header = () => js(`[getComputedStyle(document.querySelector('.top')).position, getComputedStyle(document.documentElement).scrollPaddingTop]`);
+
+    server = await serverAt(70, NEVER);
+    await phone(390, 740);
+    await fan();
+    await openTab(tab);
+    await js(`document.querySelector('.chat').style.paddingBottom = '2000px'`); // a long conversation
+    // Upright nothing is different: the header stays, the bar goes away while someone writes and comes back.
+    const bar = (is: '>=' | '<') => until(`the bar ${is} the edge: ${what}`, `Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().top) ${is} innerHeight`);
+    const upright = await spots();
+    for (const room of [430, 300]) {
+      await phone(390, 740);
+      await tapAt(480);
+      await focus();
+      await phone(390, 740, room);
+      await bar('>=');
+      await seen();
+      assert.deepEqual(await header(), ['sticky', '56px'], what);
+      if (way === 'over') assert.equal(await spots(), upright, what); // a smaller window has the lower board of a small phone, above what can be seen
+    }
+    // Turned while someone writes, and back again.
+    await phone(800, 304, 75);
+    await seen();
+    await phone(390, 740, 430);
+    await seen();
+    await phone(390, 740);
+    assert.equal(await spots(), upright, what);
+    await js('document.activeElement.blur()');
+    await bar('<');
+
+    // On its side, wherever the field was tapped. Neither the page nor a prediction button moves when it gets the focus.
+    await phone(800, 304);
+    const side = await spots();
+    for (const room of [60, 75, 110, 150]) for (const at of [60, 152, 240]) {
+      await phone(800, 304);
+      await tapAt(at);
+      const before = await y();
+      await focus();
+      assert.deepEqual([await y(), await header()], [before, ['relative', '0px']], what);
+      await phone(800, 304, room);
+      await seen();
+      await cdp('Input.insertText', { text: 'W' });
+      await drawnTwice();
+      await seen();
+      assert.equal(await spots(), side, what);
+    }
+    // A keyboard that slides in.
+    await phone(800, 304);
+    await tapAt(240);
+    await focus();
+    for (let room = 290; room > 110; room -= 15) await phone(800, 304, room);
+    await seen();
+    // It is closed again: the page stays. Someone who then reads further down is not pulled back when the address bar goes away and comes back.
+    const writing = await y();
+    await phone(800, 304);
+    await seen();
+    assert.equal(await y(), writing, what);
+    await phone(800, 360);
+    await phone(800, 304);
+    assert.equal(await y(), writing, what);
+    await js(`scrollBy({ top: 900, behavior: 'instant' })`);
+    await drawnTwice();
+    for (const height of [360, 304]) {
+      await phone(800, height);
+      assert.equal(await y(), writing + 900, what);
+    }
+    await js('document.activeElement.blur()');
+    assert.deepEqual([await header(), await spots()], [['sticky', '56px'], side], what);
+    assert.equal(await js(`document.querySelector('.top').getBoundingClientRect().top`), 0, what);
+
+    // A real tap near the upper edge of the button sends what was written, with no more room than this.
+    if (way === 'smaller') for (const room of [60, 75, 110]) {
+      await phone(800, 304);
+      await tapAt(152);
+      await focus();
+      await phone(800, 304, room);
+      await js(`window.sends = 0; document.querySelector('.chat form').addEventListener('submit', (e) => { e.preventDefault(); e.stopPropagation(); sends++; }, { capture: true, once: true })`); // counted, and not sent to the server
+      await cdp('Input.synthesizeTapGesture', await js(`(({ x, y, width }) => ({ x: x + width / 2, y: y + 8 }))(document.querySelector('.chat form button').getBoundingClientRect())`));
+      await until(`sent: ${what}`, 'sends === 1');
+    }
+    await server.kill();
+  }
+  await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+
+  // The same with a real tap on the field, on a phone on its side: the form gets the window to itself, in full screen when the browser allows it.
+  // Measured on a phone with Chrome 159, 873 x 393: the keyboard left 110 px in full screen and 40 px without it, Chrome's own notice lay just above the keyboard for 3.8 seconds, from 35 to 102 px,
+  // and Chrome reported 64, 115 or even 0 px. So the place is compared with what was really left, and not with what the browser says.
+  await cdp('Page.bringToFront'); // Chrome gives full screen only to the page in front
+  for (const tab of ['Ask', 'Chat']) {
+    const phone = (width: number, height: number) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true }).then(() => drawnTwice());
+    const middle = (s: string) => js<{ x: number; y: number }>(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector('${s}').getBoundingClientRect())`);
+    const tap = async (s: string) => { await cdp('Input.synthesizeTapGesture', await middle(s)); await drawnTwice(120); };
+    const [FIELD, SEND, CLOSE] = ['.chat form input', '.chat form button', '.beside button'];
+    const now = () => js<any>(`(() => {
+      const [f, b] = ['${FIELD}', '${SEND}'].map((s) => document.querySelector(s)), at = (x, y) => document.elementFromPoint(x, y), box = (e) => e.getBoundingClientRect(), part = [.02, .3, .6, .98];
+      return {
+        full: !!document.fullscreenElement, asked: asked.length, alone: part.every((x) => part.every((y) => at(innerWidth * x, innerHeight * y)?.closest('.chat form, .beside'))),
+        usable: [f, b].every((e) => at(box(e).x + box(e).width / 2, box(e).y + box(e).height / 2) === e), focus: document.activeElement === f, text: f.value, caret: f.selectionStart,
+        y: Math.round(scrollY), header: getComputedStyle(document.querySelector('.top')).position, viewport: document.querySelector('meta[name=viewport]').content,
+        picks: [...document.querySelectorAll('.picks button')].map((p) => [box(p).x, box(p).y + scrollY].map(Math.round).join()).join(' '),
+      };
+    })()`);
+    /** All three are whole above the notice, and with a finger the buttons are as high as everywhere else. */
+    const above = async () => assert.deepEqual(await js(`['${FIELD}', '${SEND}', '${CLOSE}'].map((s) => document.querySelector(s)).map((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= 35 && r.height >= 32 && (e.matches('input') || document.elementFromPoint(r.x + r.width / 2, 46) === e); })`), [true, true, true], `${tab}: above the notice`);
+    const TEXT = 'Who is the top scorer?';
+
+    server = await serverAt(70, NEVER);
+    await phone(841, 352);
+    await fan();
+    await openTab(tab);
+    await js(`(() => {
+      document.querySelector('.chat').style.paddingBottom = '2000px';
+      window.asked = []; window.sent = [];
+      const ask = Element.prototype.requestFullscreen, fetched = window.fetch;
+      window.answer = 'yes'; // what the browser says to full screen
+      Object.defineProperty(document.documentElement, 'requestFullscreen', { get: () => answer === 'missing' ? undefined : function (o) { asked.push([o.navigationUI, event?.type, event?.isTrusted, navigator.userActivation.isActive]); return answer === 'no' ? Promise.reject(new TypeError('not granted')) : ask.call(this, o); } });
+      window.fetch = (u, o) => o?.method === 'POST' || o?.body ? (sent.push(o.body), Promise.resolve(new Response('{"answer":"Yes"}', { headers: { 'content-type': 'application/json' } }))) : fetched(u, o); // counted, and not sent to the server
+    })()`);
+    await js(`scrollTo({ top: document.querySelector('${FIELD}').getBoundingClientRect().top + scrollY - 150, behavior: 'instant' })`);
+    await drawnTwice();
+    const page = await now();
+    assert.deepEqual([page.full, page.alone, page.header], [false, false, 'sticky'], tab);
+    const back = async (text: string, asked: number, how: string) => { const { caret, ...is } = await now(); const { caret: _, ...was } = page; assert.deepEqual(is, { ...was, text, asked }, `${tab}: the page is as it was after ${how}`); };
+    const write = async (text = TEXT) => { await cdp('Input.insertText', { text }); await drawnTwice(); };
+    const during = async (want: object) => { const is = await now(); assert.deepEqual(is, { ...is, alone: true, usable: true, focus: true, viewport: `${page.viewport}, interactive-widget=overlays-content`, ...want }, `${tab}: while writing`); };
+
+    // Allowed. The request comes from the tap itself, and only once.
+    await tap(FIELD);
+    await until(`full screen: ${tab}`, '!!document.fullscreenElement');
+    assert.deepEqual(await js('asked'), [['hide', 'click', true, true]], tab);
+    await phone(873, 393);
+    await write();
+    await js(`document.querySelector('${FIELD}').setSelectionRange(4, 4)`);
+    await during({ full: true, asked: 1, text: TEXT, caret: 4, y: page.y });
+    await above();
+    // Whatever the browser reports, nothing moves.
+    await js(`Object.defineProperty(visualViewport, 'height', { value: 0, configurable: true }); visualViewport.dispatchEvent(new Event('resize')); dispatchEvent(new Event('resize')); delete visualViewport.height`);
+    await drawnTwice();
+    await above();
+    // Send sends, once, and everything is back. On the phone Chrome took 32 px off the right while the finger was on the button: it stays under the finger.
+    const finger = await js(`(({ right, y, height }) => ({ x: right - 4, y: y + height / 2 }))(document.querySelector('${SEND}').getBoundingClientRect())`);
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 841, height: 393, deviceScaleFactor: 2, mobile: true });
+    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until(`out of full screen: ${tab}`, '!document.fullscreenElement');
+    await phone(841, 352);
+    await until(`sent: ${tab}`, `sent.length === 1 && !document.querySelector('${FIELD}').value`);
+    assert.equal(Object.values(JSON.parse(await js<string>('sent[0]')))[0], TEXT, tab);
+    await back('', 1, 'Send');
+
+    // Every other way out keeps what was typed: Close, a tap beside the form, and full screen that ends without the page having asked.
+    let asked = 1;
+    for (const [how, leave] of [['Close', () => tap(CLOSE)], ['a tap beside it', () => cdp('Input.synthesizeTapGesture', { x: 300, y: 250 })], ['the end of full screen', () => js('document.exitFullscreen()')]] as const) {
+      await tap(FIELD);
+      await until(`full screen again: ${tab}, ${how}`, '!!document.fullscreenElement');
+      await js(`document.querySelector('${FIELD}').select()`);
+      await write();
+      await cdp('Input.synthesizeScrollGesture', { x: 300, y: 250, yDistance: -150, speed: 3000 }); // the page behind it moves
+      await during({ full: true, asked: ++asked, text: TEXT });
+      await leave();
+      // The bars of Chrome slide back in, in steps, and Chrome moves the page with them: 42 px on the phone. Headless Chrome has no bars.
+      await js(`new Promise((r) => (function look() { if (document.querySelector('.writing')) return requestAnimationFrame(look); setTimeout(() => { scrollBy({ top: 42, behavior: 'instant' }); visualViewport.dispatchEvent(new Event('resize')); r(); }, 100); })())`);
+      await until(`left: ${tab}, ${how}`, `!document.fullscreenElement && !document.querySelector('.writing')`);
+      await drawnTwice(150);
+      await back(TEXT, asked, how);
+    }
+
+    // Refused, or not known to the browser: the form is at the top and lower, and the page says what to do when that is not enough.
+    for (const answer of ['no', 'missing']) {
+      await js(`answer = '${answer}'`);
+      await tap(FIELD);
+      if (answer === 'no') asked++;
+      await during({ full: false, asked, text: TEXT });
+      await above();
+      assert.match(await js<string>(`document.querySelector('.beside').innerText`), /turn the phone upright/, tab);
+      await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: 352 / 115 }); // the wrong number of the phone
+      await drawnTwice();
+      await above();
+      assert.equal(await js('Math.round(visualViewport.offsetTop)'), 0, tab);
+      await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+      await tap(CLOSE);
+      await back(TEXT, asked, `full screen: ${answer}`);
+    }
+
+    // Turned upright while writing: the ordinary page, and they can go on writing. Turned back there was no tap, so nothing asks for full screen, and the next tap does.
+    await js(`answer = 'yes'`);
+    await tap(FIELD);
+    await until(`full screen before the turn: ${tab}`, '!!document.fullscreenElement');
+    await phone(393, 740);
+    await until(`upright: ${tab}`, `!document.fullscreenElement && !document.querySelector('.writing')`);
+    const upright = await now();
+    assert.deepEqual(upright, { ...upright, asked: ++asked, alone: false, usable: true, focus: true, text: TEXT, header: 'sticky', viewport: page.viewport }, tab);
+    await tap(FIELD);
+    assert.deepEqual(await js(`[asked.length, !!document.querySelector('.writing')]`), [asked, false], `${tab}: upright nothing is different`);
+    await phone(841, 352);
+    await during({ full: false, asked, text: TEXT });
+    await above();
+    await tap(FIELD);
+    await until(`full screen after the turn: ${tab}`, '!!document.fullscreenElement');
+    await tap(CLOSE);
+    await until(`closed after the turn: ${tab}`, '!document.fullscreenElement');
+    assert.equal((await now()).picks, page.picks, tab);
+
+    // A low window on a computer has no such keyboard.
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 841, height: 352, deviceScaleFactor: 1, mobile: false });
+    await drawnTwice();
+    const { x, y } = await middle(FIELD);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    await drawnTwice();
+    assert.deepEqual(await js(`[document.activeElement.tagName, asked.length, !!document.querySelector('.writing')]`), ['INPUT', asked + 1, false], `${tab}: with a mouse`);
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await server.kill();
+  }
+  console.log('writing on a phone on its side: a tap asks for full screen, the form is alone above the notice of Chrome and the keyboard, Send sends once, and the page comes back as it was after every way out, also when full screen is refused or missing');
+
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: false });
+  await cdp('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+  console.log('the keyboard of a phone: upright, on its side and turned while writing, the field of Ask and Chat stays in view, Send can be tapped, closing it moves nothing, and no prediction button moves');
+
   // 4. Voice Ask with a simulated recogniser: no microphone, no speech service and no AI. Like a real one it starts only once,
   // and after abort() it can still send late words before it ends.
   const SPEECH = `window.sessions = []; window.most = 0; window.SpeechRecognition = undefined; window.webkitSpeechRecognition = class {

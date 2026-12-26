@@ -404,6 +404,19 @@ main > .notice { padding: .9rem var(--edge); background: var(--plate); color: va
 /* a phone on its side */
 @media (width >= 35rem) and (height < 30rem) {
   :root { --top: 3rem; }
+  /* someone is writing in Ask or Chat: above the keyboard there is no room for the header too. The whole form, so that it does not come back under a tap on Send. */
+  .app:has(.chat form:focus-within) .top { position: relative; }
+  :root:has(.chat form:focus-within) { scroll-padding: 0; }
+  /* They tapped the field, see useWriting in App.tsx: nothing but the form, at the top. It is this low because Chrome says for some seconds how to leave full screen, just above the keyboard: from 35 px on a phone of 873 x 393. */
+  .writing { --right: calc(max(0px, 100% - var(--wide, 100%)) + max(.75rem, env(safe-area-inset-right))); }
+  .writing .chat form { position: fixed; z-index: 4; inset: 0; align-items: start; padding: .125rem calc(var(--right) + 5.5rem) 0 max(.75rem, env(safe-area-inset-left)); background: var(--paper); }
+  .writing .chat form > *, .beside button { height: 2rem; min-height: 0; padding-block: 0; }
+  .writing .chat form button, .beside button { position: relative; }
+  .writing .chat form button::after, .beside button::after { content: ''; position: absolute; inset: 0 0 -1rem; } /* still easy to hit */
+  .writing :focus-visible { outline-offset: -3px; }
+  .beside, .beside p { position: fixed; z-index: 4; top: .125rem; right: var(--right); }
+  .beside p { top: 2.6rem; pointer-events: none; }
+  :fullscreen .beside p { display: none; }
   .board { padding-top: .3rem; }
   .total { margin: .1rem 0 .3rem; }
   .score { --plate-height: 5rem; }

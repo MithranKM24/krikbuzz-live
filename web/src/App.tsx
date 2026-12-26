@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FocusEvent, type MouseEvent } from 'react';
 import type { LiveBall } from '../../shared/cricket.ts';
 import { Account, LoginDialog } from './Account.tsx';
 import { Ask, type Asked } from './Ask.tsx';
@@ -20,6 +20,8 @@ import { nick, overs, scoreboard, teamName } from './view.ts';
 const STATUS: Record<Status, string> = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting' };
 /** The colour of the header, which phones also use around the page. The same as --plate in style.css. */
 const PLATE = ['#062540', '#471806'];
+/** A phone on its side. The width and height are the same as in style.css. */
+const SIDEWAYS = '(width >= 35rem) and (height < 30rem) and (pointer: coarse)';
 
 export function App() {
   const { balls, status, board, chat } = useFeed();
@@ -86,17 +88,78 @@ const Waiting = ({ status }: { status: Status }) => (
   </div>
 );
 
+/**
+ * Writing in Ask or Chat on a phone on its side. The keyboard leaves about 40 px there, and Chrome on Android reports another number.
+ * So the form gets the window to itself at a fixed place, in full screen if the browser allows it, until the person sends, closes it, leaves the field or turns the phone.
+ * `from` is how far the page was scrolled before, and undefined while nobody writes like this.
+ */
+function useWriting() {
+  const sideways = useMedia(SIDEWAYS);
+  const [from, setFrom] = useState<number>();
+  const stop = () => setFrom(undefined);
+  useEffect(() => {
+    if (!sideways) stop();
+    else if (document.activeElement?.matches('.chat form input')) setFrom(scrollY); // turned while writing: without a tap no browser gives full screen
+  }, [sideways]);
+  useEffect(() => {
+    if (from === undefined) return;
+    // Chrome can make the full screen narrower while a finger is on Send. The buttons keep their place, or the tap would hit Close.
+    document.querySelector<HTMLElement>('.writing')!.style.setProperty('--wide', `${innerWidth}px`);
+    // The keyboard lies over the page and changes no size, so the browser does not move the field to where it believes there is room.
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]')!, before = viewport.content;
+    viewport.content += ', interactive-widget=overlays-content';
+    document.activeElement?.scrollIntoView({ block: 'nearest' }); // turned while writing, the visual viewport is still where the field was
+    const changed = () => { if (!document.fullscreenElement) stop(); };
+    document.addEventListener('fullscreenchange', changed);
+    return () => {
+      viewport.content = before;
+      document.removeEventListener('fullscreenchange', changed);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      const active = document.activeElement?.closest<HTMLElement>('.chat form *');
+      if (!matchMedia(SIDEWAYS).matches) return active?.scrollIntoView({ block: 'nearest' }); // upright there is room to go on writing
+      active?.blur();
+      const back = () => scrollTo({ top: from, behavior: 'instant' }), signal = AbortSignal.timeout(600);
+      back();
+      for (const size of [window, window.visualViewport]) size?.addEventListener('resize', back, { signal }); // the bars of the browser come back in steps, and Chrome moves the page with them
+    };
+  }, [from]);
+  return {
+    from, stop,
+    on: {
+      onClick: (e: MouseEvent) => {
+        if (!sideways || !(e.target as Element).matches('.chat form input:read-write')) return;
+        setFrom(from ?? scrollY);
+        // Only during the tap itself. When it is refused, the form stays at the top without it.
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => { if (!document.querySelector('.writing')) void document.exitFullscreen(); }, () => {});
+      },
+      onBlur: (e: FocusEvent) => { if (document.activeElement !== e.target && !e.relatedTarget?.closest('.chat form')) stop(); }, // not for a tap on Send, nor when another app is opened
+      onSubmit: stop,
+    },
+  };
+}
+
 function Match({ balls, status, board, chat, onFinal }: Feed & { onFinal: (shown: boolean) => void }) {
   const [asked, setAsked] = useState<Asked[]>([]); // the newest 20 answers
   const [recent, setRecent] = useState<string[]>([]);
   const tabs = { recent, onChoose: (name: string) => setRecent((old) => [name, ...old.filter((n) => n !== name)]) };
   const [two, three] = [useMedia('(width >= 75rem)'), useMedia('(width >= 100rem)')]; // as in style.css
   const lost = status === 'reconnecting';
-  // Some browsers make the window smaller for the keyboard. The board gets lower then, and the field that someone is writing in would slip under the header.
+  const writing = useWriting();
+  // The keyboard makes the window smaller, or lies over the page and makes only the visual viewport smaller. The field that someone is writing in stays in view.
+  // Someone who has scrolled away from it to read is left alone: the address bar comes and goes, and that changes the size too.
   useEffect(() => {
-    const show = () => { if (document.activeElement?.matches('.tabs input')) document.activeElement.scrollIntoView({ block: 'nearest' }); };
+    const field = () => document.activeElement?.closest('.chat form input');
+    let reading = false;
+    const look = () => { const box = field()?.getBoundingClientRect(); reading = !!box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) !== field(); };
+    const show = () => { if (!reading || document.querySelector('.writing')) field()?.scrollIntoView({ block: 'nearest' }); };
+    addEventListener('scroll', look);
     addEventListener('resize', show);
-    return () => removeEventListener('resize', show);
+    window.visualViewport?.addEventListener('resize', show);
+    return () => {
+      removeEventListener('scroll', look);
+      removeEventListener('resize', show);
+      window.visualViewport?.removeEventListener('resize', show);
+    };
   }, []);
   const ballByBall: Panel = ['Ball by ball', <><InningsCard balls={balls} /><Balls balls={balls} /></>];
   const card: Panel = ['Scorecard', <Scorecard balls={balls} />];
@@ -115,10 +178,11 @@ function Match({ balls, status, board, chat, onFinal }: Feed & { onFinal: (shown
         <Predict balls={balls} />
         <Summary balls={balls} onFinal={onFinal} />
       </div>
-      <div className="tabs">
+      <div className={writing.from === undefined ? 'tabs' : 'tabs writing'} {...writing.on}>
         {three ? <><Always panel={ballByBall} /><Always panel={card} /></> : two && <Tabs label="The match" panels={[ballByBall, card]} {...tabs} />}
         {/* one and the same list at every width, so nothing that someone is writing in it is lost */}
         <Tabs label={two ? 'Fans' : 'More about the match'} panels={two ? fans : [ballByBall, card, ...fans]} {...tabs} />
+        {writing.from !== undefined && <div className="beside"><button type="button" className="plain" onClick={writing.stop}>Close</button><p className="hint">If the keyboard hides this field, turn the phone upright.</p></div>}
       </div>
     </>
   );
