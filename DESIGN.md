@@ -152,8 +152,8 @@ simulator's own rules, which gives the same balls the server saved. A test compa
 
 ## The page: Scoreboard End
 
-**Not live yet.** This is the look of the page in the branch `ui/scoreboard-end`. The live app, commit `a213283`, still has the earlier look.
-Nothing changed for it in the server, the API, the rules of the match or the database.
+**Live since 26 December 2026** at <https://krikbuzz-live-app-production.up.railway.app>, with commit `010627a`. [README.md](README.md#live-link-26-december-2026-redesign) says what was
+checked there and what was not. Nothing changed for it in the server, the API, the rules of the match or the database.
 
 The board at the top belongs to the team that is batting, blue for the Coastal Kings and russet for the Highland Hawks. What people read
 stands on a plain background below it.
@@ -168,9 +168,9 @@ stands on a plain background below it.
 **New on the board:** a chart of the runs in each over, the required rate, the partnership, and how long a prediction is still open. All of it is worked out in the page
 from the same balls.
 
-**Four things work differently,** compared with the live app:
+**Four things work differently,** compared with the look before it:
 
-| | Live app | Scoreboard End |
+| | Before | Scoreboard End |
 |---|---|---|
 | End of a match | A panel floats over the page for 9 seconds | The same panel stands in the place of the score for 9 seconds. It never covers the prediction buttons |
 | AI commentary | A label "AI" beside every ball | One line above the balls: "AI wrote these commentary sentences before the match. Our code picks one that fits each ball." A ball with other words still says "Template" |
@@ -186,10 +186,26 @@ from the same balls.
 - **No sentence at the end of a match is hidden.** The panel cannot grow without covering the buttons, so a long text gets smaller letters.
 - The page is quiet: the only movement is a number that turns when it changes, and none when the visitor's device asks for less motion.
 
+### Writing on a phone held sideways
+
+The keyboard leaves very little room there: about 40 pixels on the phone we measured, and about 110 in full screen. So a tap on the box in Ask or Chat
+opens a small view with nothing but the box, its button and "Close", in full screen where the browser allows it.
+
+- It stands at the very top, because Chrome shows for about 4 seconds, just above the keyboard, how to leave full screen.
+- The buttons keep their place when Chrome makes the page narrower during a tap. Otherwise a tap on "Send" could hit "Close".
+- After sending, "Close" or a tap beside the box, the page is back where it was. Only sending clears the text. Turned upright, the phone shows the
+  ordinary page, and the person can go on writing.
+- Without full screen the view stands at the top too, and says "If the keyboard hides this field, turn the phone upright."
+
+**Tried on one Android phone with Chrome 159:** Ask and Chat on a test page with a made-up server, and Chat also on the live link. iPhones, other Android browsers
+and the installed app have not been tested. On phones with a lower screen, Chrome's notice can cover part of the box while it is shown.
+
+### Font and files
+
 **Font:** Sofia Sans Extra Condensed for headings and numbers, under the SIL Open Font License 1.1. The licence is in `web/public/fonts`. The file has only the
 characters of plain English, 30 kB, and comes from our own server. No package was added.
 
-**Files,** all in `web/src`: `Scoreboard.tsx` (score, batters, newest ball), `Overs.tsx` (chart), `Feed.tsx` (ball by ball), `Tabs.tsx`, `Summary.tsx`, `icons.tsx` and `style.css`.
+**Files,** all in `web/src`: `Scoreboard.tsx` (score, batters, newest ball), `Overs.tsx` (chart), `Feed.tsx` (ball by ball), `Tabs.tsx`, `Summary.tsx`, `App.tsx` (writing view), `icons.tsx` and `style.css`.
 What the page says is worked out in `view.ts`, without React.
 
-[README.md](README.md#redesign-26-december-2026-not-live) has the test results.
+[README.md](README.md#redesign-26-december-2026) has the test results.

@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `a213283` of 26 December, which has everything described here as built, with an earlier look of the page. **The new look, Scoreboard End, is in the branch `ui/scoreboard-end` and not live yet.** [DESIGN.md](DESIGN.md#the-page-scoreboard-end) describes it.
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `010627a` of 26 December, which has everything described here as built. [DESIGN.md](DESIGN.md#the-page-scoreboard-end) describes the look of its page, Scoreboard End.
 - **Deployed on Railway since 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -19,7 +19,7 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 | M5 Fan chat | [10](#10-chat-and-moderation) | Built |
 | M6a AI commentary | [11](#11-ai-commentary) | **Implemented with limitations:** Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
 | M6b Ask the match | [12](#12-ask-the-match) | Built. **The real-AI test scored 15 of 17 and did not reach its own pass mark** |
-| M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only |
+| M7 Product quality | [2](#2-who-does-what) | Built, tested in Chrome only. Writing in Ask and Chat was also tried on one Android phone |
 | Bonus: voice questions | [12](#12-ask-the-match) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
 | Bonus: offline scorecard (PWA) | [13](#offline-scorecard) | Built and live. Checked by hand on the live link, in Chrome on one computer only |
 | G2 AI innings summary (good to have) | [13](#innings-summary) | Built and live. **Its sentences were written ahead by an AI and reviewed by a person.** No AI is asked when an innings ends. Checked on the live link with a script, in Chrome on one computer only |
@@ -73,7 +73,8 @@ flowchart LR
 The frontend is React 19, built by Vite into `web/dist` and served by the same Node process. So there is one address, and no cross-origin setup.
 
 - `feed.ts` follows the match. `view.ts` works out what to show. Neither uses React, so both are tested directly.
-- The layout for phones, tablets and wide windows is in one CSS file. [DESIGN.md](DESIGN.md#the-page-scoreboard-end) has the design of the new page and its rules.
+- The layout for phones, tablets and wide windows is in one CSS file. [DESIGN.md](DESIGN.md#the-page-scoreboard-end) has the design of the page and its rules.
+- On a phone held sideways, a tap on the box in Ask or Chat opens a [small writing view](DESIGN.md#writing-on-a-phone-held-sideways), in full screen where the browser allows it. It is `useWriting` in `App.tsx`.
 - There are screens for loading, empty and failed states, for example "Loading the leaderboard", "No messages yet" and "Connection lost", with the time of the last ball on the screen.
 - **Accessibility basics:** the standard tab pattern with arrow keys, labels for tables and forms, and text beside every coloured badge. Only fours, sixes, wickets and the last ball of an over are announced, because a screen reader could not finish a sentence for every ball. A real screen reader has not been tried.
 - The login is kept in the browser's `localStorage`. See [section 8](#8-login-and-roles) for the risk.
@@ -559,7 +560,7 @@ The price is that this is not a new summary for each innings. It says which fact
 |---|---|
 | During the first innings | No summary. The highlights need a finished innings |
 | From the last ball of the first innings until the next match starts | A card with score, overs, run rate and highlights, above the balls in the "Ball by ball" tab |
-| From the last ball of the match, for 9 seconds | A panel with the same and the result. It stays over the first balls of the next match. "Close" or Escape removes it sooner. In the live app it floats over the page. In the new design it stands in the place of the score |
+| From the last ball of the match, for 9 seconds | A panel with the same and the result. It stays over the first balls of the next match. "Close" or Escape removes it sooner. It stands in the place of the score |
 
 - The end of a match is kept in the tab's `sessionStorage`. So a refresh shows the panel only for the time that is left, and a closed one does not come back. A damaged entry is removed.
 - On a narrow screen the panel waits while someone is writing in Ask or Chat.
@@ -573,7 +574,7 @@ The price is that this is not a new summary for each innings. It says which fact
 - **Time:** after every ball of 60 matches, a summary is there from the last ball of an innings and never before.
 - **In Chrome:** five widths from 320 to 1,200 pixels, the longest names, a refresh, a lost connection, Close and Escape, and someone writing in Ask or Chat.
 
-**Checked on the live link** on 26 December, after the deployment. A script read the public page in headless Chrome and the public ball data. It is not one of the automatic tests, and not a check by hand.
+**Checked on the live link** on 26 December, after the deployment of commit `a213283` and before the new look. A script read the public page in headless Chrome and the public ball data. It is not one of the automatic tests, and not a check by hand.
 
 - **Two real summaries,** both innings of match 58. All six highlights, both scores, the overs and the run rates equal a separate calculation from the balls, and the Scorecard tab. The public ball data does not name the second batter, so the names in the two partnerships could only be compared with the Scorecard tab.
 - **Both said "AI",** which is right, because nobody was equal.
@@ -585,7 +586,6 @@ The price is that this is not a new summary for each innings. It says which fact
 **Known limits**
 
 - Four of the six highlights have one sentence only, so the wording repeats from innings to innings.
-- In the live app the panel can cover the prediction buttons at some scroll positions, on a screen 320 pixels wide. In the new design it cannot.
 - Safari, Firefox and real phones have not been tested. The check on the live link was in Chrome on one computer, at one window size.
 
 ### Offline scorecard
@@ -613,7 +613,7 @@ The page can be installed as an app and opens without a connection. This has bee
 | Request | What happens |
 |---|---|
 | The page, `/` | The server first. The saved page is used when there is no good answer within 5 seconds |
-| Scripts, styles, icons, manifest | The saved file, or the server when it is missing |
+| Scripts, styles, font, icons, manifest | The saved file, or the server when it is missing |
 | `/api` and everything else | The service worker does nothing, and the browser asks the server as usual. No answer is stored or replaced |
 | `/ws` | Never reaches it. WebSockets do not raise the event that it listens to |
 
@@ -677,7 +677,7 @@ The page can be installed as an app and opens without a connection. This has bee
 
 ## 15. Deployment and configuration
 
-**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard, and a third on the same day added the innings summary, with commit `a213283`. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
+**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard, and a third on the same day added the innings summary, with commit `a213283`. A fourth, at 22:09 IST on 26 December, brought the new look of the page and is the one that is live: commit `010627a622abd42740eced7b5442bd8af53a16d8`, Railway deployment `841438aa-5c74-4586-990e-0792e5cf58f3`, at <https://krikbuzz-live-app-production.up.railway.app>. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
 
 ```mermaid
 flowchart LR
@@ -718,9 +718,9 @@ flowchart LR
 - **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so the live database uses 128 MB too. That is a target and not a hard limit.
 - **Live link:** on its first evening the volume held about 120 MB of 500 MB.
 
-**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and two deployments during which one viewer lost no ball. In Chrome on one computer: voice input and the offline scorecard by hand, and the innings summary with a script. **Still open:** every ball to 50 viewers within one second, for which the corrected repeat of the 50-viewer test is still to be done, and a visitor who sends a false `X-Real-IP`.
+**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and three deployments during which one viewer lost no ball. In Chrome on one computer, before the new look: voice input and the offline scorecard by hand, and the innings summary with a script. [The new look](README.md#live-link-26-december-2026-redesign): with a script and without a login at three window sizes, and by hand a fan login, a prediction, a chat message, one question, and the chat box above the keyboard of one Android phone held sideways. **Still open:** every ball to 50 viewers within one second, for which the corrected repeat of the 50-viewer test is still to be done, and a visitor who sends a false `X-Real-IP`.
 
-**What a restart does to a viewer.** In the third deployment the server closed the connection, and the viewer reconnected by itself. It was without a ball for 3.8 seconds, and got the one it had missed 1.4 seconds after it was bowled. That is the recovery after a restart and not the normal delivery time. The other 117 balls took 0.51 seconds at most, but one viewer says nothing about 50.
+**What a restart does to a viewer.** In the third deployment the server closed the connection, and the viewer reconnected by itself. It was without a ball for 3.8 seconds, and got the one it had missed 1.4 seconds after it was bowled. That is the recovery after a restart and not the normal delivery time. The other 117 balls took 0.51 seconds at most. In the fourth deployment it was connected again after about 1 second, was without a ball for 2.8 seconds at most, and none of its 63 balls took longer than 0.6 seconds. One viewer says nothing about 50.
 
 ## 16. Trade-offs and known limits
 
@@ -742,7 +742,7 @@ flowchart LR
 - **The one-second rule is not proven on the live link.** In the first test with 50 viewers no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [README.md](README.md#live-link-25-december-2026) has the figures. The long load test ran on one Mac, with the viewers on the same machine. The corrected repeat with 50 viewers on the live link is still to be done.
 - A finished scorecard can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. The panel with the result and three highlights stays for 9 seconds. Earlier matches are in the database but have no screen.
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
-- Tested in Chrome on a computer only: no Safari, Firefox, mobile browser or screen reader. A phone was used on the live link, but only to check the login limit from another network.
+- Tested in Chrome on a computer. Writing in Ask and Chat was also tried on one Android phone with Chrome 159: both with a made-up server, and Chat also on the live link. No Safari, Firefox, iPhone, other Android browser or screen reader.
 - **The innings summary repeats its wording** and is not written new for each innings. [Section 13](#innings-summary) has its limits.
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
