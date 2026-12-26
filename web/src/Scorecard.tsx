@@ -20,16 +20,17 @@ export function Figures({ result, innings: both, saved }: Pick<Shown, 'result' |
 
 function Card({ innings, started, card, extras, maidens, over, target, afterBreak, saved }: Innings & { afterBreak: boolean; saved?: boolean }) {
   const team = teamName(innings);
+  const most = Math.max(...card.batting.map((b) => b.runs)), longest = Math.max(...card.stands.map((s) => s.runs));
   if (!started) {
     return (
-      <section className="innings" aria-label={`${team} innings`}>
+      <section className="innings" data-batting={innings} aria-label={`${team} innings`}>
         <h2>{team}</h2>
         <p>{afterBreak ? `Innings break. ${team} need ${target} to win.` : `${team} have not batted yet.`}</p>
       </section>
     );
   }
   return (
-    <section className="innings" aria-label={`${team} innings`}>
+    <section className="innings" data-batting={innings} aria-label={`${team} innings`}>
       <h2>{team} <span>{over ? 'Innings over' : saved ? 'Not finished when saved' : 'Batting now'}</span></h2>
       <table>
         <caption>Batting</caption>
@@ -37,7 +38,7 @@ function Card({ innings, started, card, extras, maidens, over, target, afterBrea
         <tbody>
           {card.batting.map((b) => (
             <tr key={b.player}>
-              <th scope="row">{batterName(innings, b.player)} <small>{b.out ? howOut(b.out) : 'not out'}</small></th>
+              <th scope="row" className={b.out || over ? undefined : 'in'}>{batterName(innings, b.player)} <small>{b.out ? howOut(b.out) : 'not out'}</small><Share of={b.runs} most={most} /></th>
               <td className="main">{b.runs}</td><td>{b.balls}</td><td>{b.fours}</td><td>{b.sixes}</td><td>{strikeRate(b.runs, b.balls) ?? '–'}</td>
             </tr>
           ))}
@@ -74,7 +75,7 @@ function Card({ innings, started, card, extras, maidens, over, target, afterBrea
         <tbody>
           {card.stands.map((s, i) => (
             <tr key={i}>
-              <th scope="row">{s.batters.map((p) => batterName(innings, p)).join(' and ')} <small>{s.ended ? `Wicket ${i + 1}` : 'Not broken'}</small></th>
+              <th scope="row">{s.batters.map((p) => batterName(innings, p)).join(' and ')} <small>{s.ended ? `Wicket ${i + 1}` : 'Not broken'}</small><Share of={s.runs} most={longest} /></th>
               <td className="main">{s.runs}</td><td>{s.balls}</td>
             </tr>
           ))}
@@ -83,6 +84,9 @@ function Card({ innings, started, card, extras, maidens, over, target, afterBrea
     </section>
   );
 }
+
+/** A line under a name, as long as its runs beside the most in the list. The number itself stands in the next column. */
+const Share = ({ of, most }: { of: number; most: number }) => (of ? <span className="share" style={{ width: `${(of / most) * 100}%` }} /> : null);
 
 /** Short on the screen, in full for a screen reader. */
 const Head = ({ names }: { names: [short: string, full?: string][] }) => (

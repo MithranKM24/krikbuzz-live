@@ -149,3 +149,47 @@ simulator's own rules, which gives the same balls the server saved. A test compa
 - **A finished match can be read only until the next one starts, about 2.3 seconds later.** The page keeps one match at a time, so the first ball
   of the next match replaces the scoreboard, the balls and the scorecard. Only the panel of the innings summary stays longer: it shows the
   result and three highlights for 9 seconds, also over the start of the next match. "Close" or Escape removes it sooner.
+
+## The page: Scoreboard End
+
+**Not live yet.** This is the look of the page in the branch `ui/scoreboard-end`. The live app, commit `a213283`, still has the earlier look.
+Nothing changed for it in the server, the API, the rules of the match or the database.
+
+The board at the top belongs to the team that is batting, blue for the Coastal Kings and russet for the Highland Hawks. What people read
+stands on a plain background below it.
+
+| Window | Layout |
+|---|---|
+| Phone held upright | One column. The five tabs are one bar at the bottom |
+| Phone on its side, tablet | The score on the left, predictions and the chart on the right |
+| From 1,200 pixels wide | Two groups of tabs: the match, and Leaderboard, Ask and Chat |
+| From 1,600 pixels wide | Three columns, because the scorecard has its own |
+
+**New on the board:** a chart of the runs in each over, the required rate, the partnership, and how long a prediction is still open. All of it is worked out in the page
+from the same balls.
+
+**Four things work differently,** compared with the live app:
+
+| | Live app | Scoreboard End |
+|---|---|---|
+| End of a match | A panel floats over the page for 9 seconds | The same panel stands in the place of the score for 9 seconds. It never covers the prediction buttons |
+| AI commentary | A label "AI" beside every ball | One line above the balls: "AI wrote these commentary sentences before the match. Our code picks one that fits each ball." A ball with other words still says "Template" |
+| Voice input | A microphone emoji | A drawn microphone |
+| Wide window | One list of five tabs | Two groups |
+
+**Rules that the page follows**
+
+- **The prediction buttons never move when a ball arrives.** Every line of the board has its own place, also when it is empty.
+- **"Closes after 5 balls" is a promise.** When ten wickets or a won chase could end the innings sooner, it says "within 5 balls". Wides and no-balls are not counted, as in "Need 7 from 6 balls".
+- **The chart shows the runs in each over** on the scale of the three ranges that fans choose from. A red dot is a wicket, and in a chase a white line is the first innings.
+  A bar ends at 18 runs, and an over with more shows its number.
+- **No sentence at the end of a match is hidden.** The panel cannot grow without covering the buttons, so a long text gets smaller letters.
+- The page is quiet: the only movement is a number that turns when it changes, and none when the visitor's device asks for less motion.
+
+**Font:** Sofia Sans Extra Condensed for headings and numbers, under the SIL Open Font License 1.1. The licence is in `web/public/fonts`. The file has only the
+characters of plain English, 30 kB, and comes from our own server. No package was added.
+
+**Files,** all in `web/src`: `Scoreboard.tsx` (score, batters, newest ball), `Overs.tsx` (chart), `Feed.tsx` (ball by ball), `Tabs.tsx`, `Summary.tsx`, `icons.tsx` and `style.css`.
+What the page says is worked out in `view.ts`, without React.
+
+[README.md](README.md#redesign-26-december-2026-not-live) has the test results.

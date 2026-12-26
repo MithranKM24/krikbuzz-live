@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { bowl, newMatch, openOver, pickResult, type LiveBall } from '../shared/cricket.ts';
-import { addBalls, badge, byOver, openFor, overs, scoreboard, summaries } from '../web/src/view.ts';
+import { batterName, bowl, bowlerName, isWicket, newMatch, openOver, pickResult, type LiveBall, type State } from '../shared/cricket.ts';
+import { addBalls, badge, byOver, closes, middle, openFor, overs, scoreboard, summaries } from '../web/src/view.ts';
 
 const ball = (b: Partial<LiveBall>): LiveBall => ({
   type: 'ball', seq: 1, match: 1, innings: 1, over: 1, ball: 1, batter: 'Arjun Vale', bowler: 'Eli Sharda',
@@ -49,6 +49,39 @@ test('the page offers exactly the over the server has open, after every ball of 
     state = next;
   }
   assert.ok(ends > 20); // matches that finished in the middle of an over were among them
+});
+
+test('the scoreboard names the right batters, bowler and rates, and says when a prediction closes, after every ball of 40 matches', () => {
+  let state = newMatch(1);
+  let shown: LiveBall[] = [];
+  let n = 0;
+  const seen = { required: 0, lastOver: 0, sooner: 0 };
+  /** The fewest balls that can end this over or its innings. */
+  const fewest = (s: State): number => Math.min(...(['0', '6', 'bowled'] as const).map((r) => bowl(s, r)).map((b) => (b.finished ? 1 : 1 + fewest(b.next))));
+  while (state.loop <= 40) {
+    const { ball: b, next, inningsOver } = bowl(state, pickResult(createHash('sha256').update(`middle ${n++}`).digest().readUInt32BE(0) / 2 ** 32));
+    const names = { batter: batterName(b.innings, b.striker), bowler: bowlerName(b.innings, b.bowler) };
+    shown = addBalls(shown, [ball({ seq: n, match: b.loop, innings: b.innings, over: b.over, ball: b.ball, result: b.result, runs: b.runs, score: b.score, wickets: b.wickets, ...names })]);
+    const m = middle(shown), mine = shown.filter((x) => x.innings === b.innings), bowled = mine.filter((x) => x.bowler === names.bowler);
+    if (!inningsOver) assert.deepEqual(m.batters.filter((x) => x.onStrike).map((x) => x.name).concat(m.batters.filter((x) => !x.onStrike).map((x) => x.name)), [next.striker, next.nonStriker].map((i) => batterName(b.innings, i)));
+    assert.deepEqual([m.over, m.bowler.name, m.bowler.wickets], [inningsOver, names.bowler, bowled.filter((x) => isWicket(x.result) && x.result !== 'runout').length]);
+    assert.equal(m.bowler.runs, bowled.filter((x) => x.result !== 'bye' && x.result !== 'legbye').reduce((sum, x) => sum + x.runs, 0));
+    assert.equal(m.out?.runs, isWicket(b.result) ? mine.filter((x) => x.batter === names.batter && /^[1-6]$/.test(x.result)).reduce((sum, x) => sum + x.runs, 0) : undefined);
+    if (b.innings === 2 && !inningsOver) {
+      const left = 120 - (b.over - 1) * 6 - b.ball;
+      assert.equal(m.required, (((next.target! - b.score) * 6) / left).toFixed(2));
+      seen.required++;
+    } else assert.equal(m.required, null);
+    // What it says about closing is what the server does: with only dot balls from here, until another over is open, and "within" when sixes or wickets can end it sooner.
+    let later = next, more = 0;
+    for (const open = JSON.stringify(openOver(next)); JSON.stringify(openOver(later)) === open; more++) later = bowl(later, '0').next;
+    const sooner = more > 1 && fewest(next) < more - 1;
+    assert.equal(closes(shown), more === 1 ? 'Closes next ball' : `Closes ${sooner ? 'within' : 'after'} ${more - 1} ball${more === 2 ? '' : 's'}`);
+    if (sooner) seen.sooner++;
+    if (b.over === 20 && b.ball < 6 && !inningsOver) seen.lastOver++;
+    state = next;
+  }
+  assert.ok(seen.required > 3000 && seen.lastOver > 100 && seen.sooner > 100, JSON.stringify(seen));
 });
 
 test('an innings has a summary from its last ball on, and never before or in the next match: after every ball of 60 matches', () => {

@@ -1,12 +1,15 @@
-import { bowl, isBoundary, isLegal, isWicket, newMatch, OVERS, TEAMS, type Ball, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
+import { batterName, bowl, bowlerName, isBoundary, isLegal, isWicket, newMatch, OVERS, TEAMS, type Ball, type ChatMessage, type LiveBall } from '../../shared/cricket.ts';
 import { highlights } from '../../shared/highlights.ts';
-import { extrasOf, maidens, scorecard } from '../../shared/scorecard.ts';
+import { extrasOf, maidens, oversFrom, perOver, scorecard } from '../../shared/scorecard.ts';
 import { inWords } from '../../shared/sentences.ts';
 
 // What the screen shows, worked out from the balls alone. No React here, so it can be tested directly.
 
 export const overs = (b: LiveBall) => (b.ball === 6 ? `${b.over}.0` : `${b.over - 1}.${b.ball}`);
 export const teamName = (innings: number) => TEAMS[innings - 1]!.name;
+/** "Kings" or "Hawks", where the whole name has no room. */
+export const nick = (innings: number) => teamName(innings).split(' ')[1]!;
+export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 const SHORT: Partial<Record<LiveBall['result'], string>> = { '0': '•', wide: 'wd', noball: 'nb', bye: 'b', legbye: 'lb' };
 export const badge = (b: LiveBall) => (isWicket(b.result) ? 'W' : (SHORT[b.result] ?? b.result));
@@ -46,6 +49,13 @@ export function scoreboard(balls: LiveBall[]) {
  * played again by the rules the server used, which give the same balls. The page always has its match from the first ball.
  */
 export function bothInnings(shown: LiveBall[]) {
+  const both = replayed.get(shown) ?? replay(shown);
+  replayed.set(shown, both);
+  return both;
+}
+/** Several parts of the page ask after every ball, so the answer for a list of balls is worked out once. */
+const replayed = new WeakMap<LiveBall[], ReturnType<typeof replay>>();
+function replay(shown: LiveBall[]) {
   const match = shown[0]!.match;
   let state = newMatch(match);
   const played: Ball[] = shown.map((b) => {
@@ -60,8 +70,33 @@ export function bothInnings(shown: LiveBall[]) {
     // A new batter is in from the moment the last one is out, before the next ball.
     const comingIn = over || !balls.length ? [] : [state.striker, state.nonStriker].filter((p) => !card.batting.some((b) => b.player === p));
     card.batting.push(...comingIn.map((player) => ({ player, runs: 0, balls: 0, fours: 0, sixes: 0, out: null })));
-    return { innings, balls, card, over, target: innings === 2 ? state.target : null };
+    return { innings, balls, card, over, target: innings === 2 ? state.target : null, striker: over || !balls.length ? null : state.striker };
   });
+}
+
+/** What the scoreboard says about the players in the middle and the state of the innings. */
+export function middle(shown: LiveBall[]) {
+  const { latest, target } = scoreboard(shown);
+  const { innings } = latest;
+  const { card, striker, over } = bothInnings(shown)[innings - 1]!;
+  const legal = (b: LiveBall) => (b.over - 1) * 6 + b.ball;
+  const now = legal(latest), left = OVERS * 6 - now;
+  const bowler = card.bowling.find((b) => bowlerName(innings, b.player) === latest.bowler)!;
+  const out = isWicket(latest.result) ? card.batting.find((b) => b.player === card.falls.at(-1)!.striker)! : null;
+  const stand = card.stands.at(-1)!;
+  const before = target === null ? undefined : shown.findLast((b) => b.innings === 1 && legal(b) <= now);
+  return {
+    over,
+    batters: card.batting.filter((b) => !b.out).map((b) => ({ name: batterName(innings, b.player), runs: b.runs, balls: b.balls, onStrike: b.player === striker })),
+    bowler: { name: latest.bowler, wickets: bowler.wickets, runs: bowler.runs, overs: oversFrom(bowler.legal) },
+    stand: stand.ended ? null : { runs: stand.runs, balls: stand.balls },
+    out: out && { runs: out.runs, balls: out.balls },
+    required: target === null || over ? null : perOver(target - latest.score, left),
+    /** The first innings after as many balls as have been bowled now. */
+    then: before ? `${before.score}/${before.wickets}` : null,
+    /** The total at this run rate. In the first five overs it would jump too much to mean anything. */
+    onCourse: target === null && !over && now >= 30 ? Math.round((latest.score * OVERS * 6) / now) : null,
+  };
 }
 
 /** Everything the scorecard shows, without the balls, so that it can be saved as well. */
@@ -71,7 +106,7 @@ export function figures(shown: LiveBall[]) {
   return {
     finished,
     result: finished ? scoreboard(shown).chase : null,
-    innings: both.map(({ balls, card, ...rest }) => ({ ...rest, card, started: balls.length > 0, extras: extrasOf(balls), maidens: card.bowling.map((b) => maidens(balls, b.player)) })),
+    innings: both.map(({ balls, card, striker: _, ...rest }) => ({ ...rest, card, started: balls.length > 0, extras: extrasOf(balls), maidens: card.bowling.map((b) => maidens(balls, b.player)) })),
   };
 }
 
@@ -96,6 +131,18 @@ export function openFor(balls: LiveBall[]): { match: number; innings: 1 | 2; ove
   const chased = innings === 2 && score > (balls.findLast((b) => b.innings === 1)?.score ?? Infinity);
   if (over < OVERS && wickets < 10 && !chased) return { match, innings, over: over + 1 };
   return innings === 1 ? { match, innings: 2, over: 1 } : { match: match + 1, innings: 1, over: 1 };
+}
+
+/**
+ * How long a prediction for that over is still possible: until its first ball. As in cricket, a wide or a no-ball is not counted.
+ * It says "within" when fewer balls could end the innings, with ten wickets or a chase that is won. A ball gives 6 runs at most.
+ */
+export function closes(balls: LiveBall[]) {
+  const { innings, ball, score, wickets } = balls.at(-1)!;
+  const { over, target } = bothInnings(balls)[innings - 1]!;
+  const left = over ? 0 : 6 - ball;
+  const sooner = wickets + left > 10 || (target !== null && target - score <= 6 * (left - 1));
+  return left ? `Closes ${sooner ? 'within' : 'after'} ${plural(left, 'ball')}` : 'Closes next ball';
 }
 
 /** Newest over first, and newest ball first inside it. */

@@ -9,25 +9,39 @@ const SHOWN_FOR = 9_000; // ms
 /** The first innings, while the second is played. It comes by itself, so its place is above the balls, where nothing that someone is using can be pushed away. */
 export function InningsCard({ balls }: { balls: LiveBall[] }) {
   const [first] = summaries(balls);
-  return first && <section className="summary" aria-label="Innings summary"><Text {...first} /></section>;
+  return first && <section className="summary" data-batting={1} aria-label="Innings summary"><Text {...first} /></section>;
 }
 
-/** Tells a screen reader about the end of each innings. Shows the end of the match for a few seconds, also over the start of the next one. */
-export function Summary({ balls }: { balls: LiveBall[] }) {
+/** Tells a screen reader about the end of each innings. Shows the end of the match for a few seconds, also over the start of the next one, in the place of the scoreboard. */
+export function Summary({ balls, onFinal }: { balls: LiveBall[]; onFinal: (shown: boolean) => void }) {
   const [first, second] = summaries(balls);
   const [final, close] = useFinal(second ?? null);
+  useEffect(() => onFinal(!!final), [!final]);
   return (
     <>
       <p className="sr" aria-live="polite">{first && say(first)}</p>
       <p className="sr" aria-live="polite">{final && say(final)}</p>
       {final && (
-        <section className="summary final" aria-label="Match summary">
+        <section key={final.at} ref={fit} className="summary final" aria-label="Match summary">
           <Text {...final} />
           <button type="button" className="plain" onClick={close}>Close</button>
         </section>
       )}
     </>
   );
+}
+
+/** The panel cannot grow without covering the buttons, so a text that is too long for it gets smaller letters: no sentence waits below its edge. */
+function fit(panel: HTMLElement | null) {
+  if (!panel) return;
+  const look = new ResizeObserver(() => {
+    for (let size = 100; size >= 70; size -= 2) {
+      panel.style.setProperty('--fit', `${size}%`);
+      if (panel.scrollHeight <= panel.clientHeight) break;
+    }
+  });
+  look.observe(panel);
+  return () => look.disconnect();
 }
 
 /** One at a time with one timer, whatever comes in the meantime: more balls, a lost connection or the end of another match. */
@@ -60,7 +74,7 @@ const say = (s: Ended) => `${s.result ? `Match over. ${s.result}` : 'Innings ove
 const Text = (s: Ended) => (
   <>
     <h2>{s.result ? 'Match over' : 'Innings summary'}</h2> <span className="source">{s.ai ? 'AI' : 'Template'}</span>
-    {s.result && <p><strong>{s.result}</strong></p>}
+    {s.result && <p className="won"><strong>{s.result}</strong></p>}
     <p>{made(s)}</p>
     <ol>{s.highlights.map((h) => <li key={h}>{h}</li>)}</ol>
   </>

@@ -101,7 +101,9 @@ try {
         return {
           'nothing in a summary is cut': all('.summary, .summary *').every((x) => (x.scrollWidth <= x.clientWidth + 1 || !x.clientWidth) && box(x).left >= box(x.closest('.summary')).left - 1 && box(x).right <= box(x.closest('.summary')).right + 1),
           'the end of the match is inside the window': all('.final, .final button').every((x) => box(x).top >= 0 && box(x).bottom <= innerHeight && box(x).left >= 0 && box(x).right <= innerWidth && box(x).height >= 44),
-          'it covers no prediction, and not the score': all('.picks button').every((b) => box(b).bottom > innerHeight || hits(b)) && hits(all('.board .score')[0]),
+          'Close is not on the result': !document.querySelector('.final') || (() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.final strong')); const c = document.querySelector('.final button').getBoundingClientRect(); return [...r.getClientRects()].every((t) => t.right <= c.left || t.top >= c.bottom - 6); })(),
+          'it covers no prediction': all('.picks button').every((b) => box(b).bottom > innerHeight || hits(b)),
+          'it stands in the place of the score, which is then in the header': all('.final').length ? !hits(all('.board .score')[0]) && hits(all('.mini')[0]) && all('.mini')[0].textContent.includes(all('.board .score')[0].textContent) : hits(all('.board .score')[0]),
         };
       })()`);
       assert.deepEqual(Object.entries(placed).filter(([, ok]) => !ok).map(([what]) => what), [], `${name}, ${width} px`);
@@ -382,14 +384,22 @@ try {
   assert.deepEqual(await summary(), [firstCard(longest), finalPanel(longest)]);
   const fits = `(() => {
     const all = [...document.querySelectorAll('.summary, .summary *')], panel = document.querySelector('.final').getBoundingClientRect(), close = document.querySelector('.final button').getBoundingClientRect();
-    return [document.documentElement.scrollWidth <= innerWidth, all.every((x) => x.scrollWidth <= x.clientWidth + 1 || !x.clientWidth), panel.top >= 0 && panel.bottom <= innerHeight, close.top >= 0 && close.bottom <= innerHeight];
+    return [document.documentElement.scrollWidth <= innerWidth, all.every((x) => x.scrollWidth <= x.clientWidth + 1 || !x.clientWidth), panel.top >= 0 && panel.bottom <= innerHeight, close.top >= 0 && close.bottom <= innerHeight, (() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.final strong')); const c = document.querySelector('.final button').getBoundingClientRect(); return [...r.getClientRects()].every((t) => t.right <= c.left || t.top >= c.bottom - 6); })()];
   })()`;
-  assert.deepEqual(await js(fits), [true, true, true, true]);
+  assert.deepEqual(await js(fits), [true, true, true, true, true]);
   if (pictures) writeFileSync(join(pictures, 'longest-320.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
   await size(568, 320);
   await sleep(100);
-  assert.deepEqual(await js(fits), [true, true, true, true]);
-  assert.ok(await js(`(() => { const p = document.querySelector('.final'); p.scrollTop = 9999; return p.scrollTop > 0; })()`)); // the rest can be reached
+  assert.deepEqual(await js(fits), [true, true, true, true, true]);
+  // No sentence waits below the edge of the panel, also when the phone is turned while it is shown.
+  for (const [width, height] of [[568, 320], [320, 568], [640, 360], [390, 844], [430, 932], [768, 1024], [1280, 800], [568, 320]] as const) {
+    await size(width, height);
+    await sleep(100);
+    assert.deepEqual(await js(`(() => {
+      const p = document.querySelector('.final'), box = p.getBoundingClientRect(), last = p.querySelector('li:last-child').getBoundingClientRect(), letters = parseFloat(getComputedStyle(p.querySelector('li')).fontSize) * parseFloat(getComputedStyle(p.querySelector('ol')).zoom);
+      return [p.scrollHeight <= p.clientHeight, last.bottom <= Math.min(box.bottom, innerHeight), letters >= 10];
+    })()`), [true, true, true], `${width} x ${height}`);
+  }
   await server.kill();
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: counted });
   console.log(`summaries: refreshed twice and disconnected once it still went after ${left} s. A second match end replaced the first, nothing stayed after a longer break, and Close, Escape, long texts and a screen reader work`);
@@ -407,7 +417,7 @@ try {
   const heard = (what: string) => until(what, `[...document.querySelectorAll('p.sr')].some((p) => p.textContent.startsWith('${what}'))`);
   const field = () => js<{ top: number; text: string; free: boolean }>(`(() => {
     const f = document.querySelector('.tabs input'), r = f.getBoundingClientRect();
-    return { top: Math.round(r.top), text: f.value, free: document.activeElement === f && r.top >= 0 && r.bottom <= innerHeight && [r.left + 5, r.x + r.width / 2, r.right - 5].every((x) => document.elementFromPoint(x, r.y + r.height / 2) === f) };
+    return { top: Math.round(r.top), text: f.value, free: document.activeElement === f && r.top >= document.querySelector('.top').getBoundingClientRect().bottom && r.bottom <= innerHeight && [r.left + 5, r.x + r.width / 2, r.right - 5].every((x) => document.elementFromPoint(x, r.y + r.height / 2) === f) };
   })()`);
   const moves: Record<string, number[]> = {};
   for (const height of [844, 508]) for (const tab of ['Ask', 'Chat']) {
@@ -461,19 +471,69 @@ try {
   assert.deepEqual((await db.query('SELECT loop, innings, over FROM predictions')).rows, [{ loop: 2, innings: 1, over: 1 }]);
   assert.deepEqual([(await summary())[1]![0], (await summary())[1]!.length], ['Match over', 7]); // and it is still there
   if (pictures) writeFileSync(join(pictures, 'match-over-390.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
-  const covered = await js<string[]>(`(async () => {
-    const box = (s) => document.querySelector(s).getBoundingClientRect(), wrong = [], end = Math.round(box('.tabs').top + scrollY);
-    const down = Array.from({ length: Math.ceil(end / 40) }, (_, i) => i * 40);
-    for (const y of [...down, ...down.toReversed()]) {
-      scrollTo(0, y);
+  // The panel stays in the place of the score, so it goes away with it when the page is scrolled. The header has the score then, and the panel and the buttons never meet.
+  for (const [width, height] of [[390, 844], [320, 568], [320, 640], [667, 375], [844, 390]] as const) {
+    await size(width, height);
+    await sleep(100);
+    const covered = await js<string[]>(`(async () => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), wrong = [], end = Math.round(box('.tabs').top + scrollY);
+      if (!document.querySelector('.final')) return ['the panel was already gone'];
+      const down = Array.from({ length: Math.ceil(end / 40) }, (_, i) => i * 40);
+      for (const y of [...down, ...down.toReversed()]) {
+        scrollTo(0, y);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const panel = box('.final'), row = box('.picks'), mid = row.y + row.height / 2, bar = box('[role=tablist]'), low = getComputedStyle(document.querySelector('[role=tablist]')).position === 'fixed' ? bar.top : innerHeight;
+        if (box('.top').top !== 0 || !document.querySelector('.mini').offsetHeight) wrong.push('no score in the header at ' + y);
+        if (Math.min(panel.right, row.right) > Math.max(panel.left, row.left) && Math.min(panel.bottom, row.bottom) > Math.max(panel.top, row.top)) wrong.push('the panel is on the buttons at ' + y);
+        if (mid > box('.top').bottom && mid < low && ![...document.querySelectorAll('.picks button')].every((b) => b.contains(document.elementFromPoint(b.getBoundingClientRect().x + 20, mid)))) wrong.push('buttons covered at ' + y);
+      }
+      scrollTo(0, 0);
+      return wrong;
+    })()`);
+    assert.deepEqual(covered, [], `${width} x ${height}`);
+  }
+
+  // Beside a phone's gesture bar too the whole chart can be seen, its numbers do not touch, and the longest texts beside the buttons are whole and move nothing.
+  await server.kill();
+  server = await serverAt(played.length - 1, NEVER);
+  await fan();
+  await db.query(`INSERT INTO predictions (match_id, loop, innings, over, user_id, bucket, status, points) SELECT 'demo', 1, 2, o, id, '6-10', 'scored', 10 FROM users, generate_series(16, 19) o`);
+  await open();
+  await until('the points under the chart', `document.querySelectorAll('.bars b').length === 4`);
+  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [414, 896], [568, 320], [640, 360], [740, 360], [844, 390], [1600, 900]] as const) {
+    await size(width, height);
+    await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34, bottomMax: 34 } });
+    await sleep(100);
+    const wrong = await js<string[]>(`(async () => {
+      const $ = (s) => document.querySelector(s), all = (s) => [...document.querySelectorAll(s)], box = (e) => e.getBoundingClientRect(), wrong = [];
+      const letters = (n) => { const r = document.createRange(); r.selectNodeContents(n); return box(r); };
+      const apart = (what, boxes) => boxes.forEach((b, i) => { if (i && b.left < boxes[i - 1].right + 1) wrong.push(what + ' touch at ' + i); });
+      const places = () => all('.picks button').map((b) => [box(b).x, box(b).y + scrollY, box(b).width, box(b).height].map(Math.round).join(' ')).join(', '), before = places();
+      if (!$('.mine li').textContent.startsWith('Over 19') || getComputedStyle($('.mine li')).position === 'absolute') wrong.push('the newest prediction is not shown');
+      if ($('.question h2').textContent !== 'Next match, over 1') wrong.push('another question');
+      $('.closes').textContent = 'Closes within 5 balls';
+      $('.mine li').children[1].textContent = 'You said 6-10, it was 10';
+      if ($('.closes').scrollWidth > $('.closes').clientWidth) wrong.push('the closing time is cut');
+      apart('question and closing time', [letters($('.question h2')), letters($('.closes'))]);
+      apart('parts of a prediction', [...$('.mine li').children].map(letters));
+      if (letters($('.mine li').lastChild).right > box($('.predict')).right) wrong.push('a prediction is too wide');
+      if (places() !== before) wrong.push('the buttons moved');
+      apart('over numbers', all('.bars li > span:last-child').map((s) => letters(s.firstChild)));
+      apart('points', all('.bars b').map(letters));
+      if (all('.scale span').some((s) => s.offsetParent && letters(s).right > innerWidth - 4)) wrong.push('the scale is at the edge');
+      const bar = $('[role=tablist]'), low = getComputedStyle(bar).position === 'fixed' ? box(bar).top : innerHeight;
+      if (low < innerHeight && innerHeight - Math.max(...[...bar.children].map((t) => box(t).bottom)) < 34) wrong.push('the tabs are on the gesture bar');
+      scrollTo(0, box($('.bars')).bottom + scrollY - low);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const panel = box('.final'), row = box('.picks'), mid = row.y + row.height / 2;
-      if (panel.top < 0 || panel.bottom > innerHeight) wrong.push('outside the window at ' + y);
-      if (mid > 0 && mid < innerHeight && ![...document.querySelectorAll('.picks button')].every((b) => b.contains(document.elementFromPoint(b.getBoundingClientRect().x + 20, mid)))) wrong.push('buttons covered at ' + y);
-    }
-    return wrong;
-  })()`);
-  assert.deepEqual(covered, []);
+      if (box($('.bars')).bottom > low + 1 || box($('.key')).top < box($('.top')).bottom) wrong.push('the chart cannot be seen whole');
+      if (document.documentElement.scrollWidth > innerWidth) wrong.push('the page is too wide');
+      scrollTo(0, 0);
+      return wrong;
+    })()`);
+    assert.deepEqual(wrong, [], `${width} x ${height}`);
+  }
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+  console.log('the chart: whole above the bar, readable and without texts that touch, at nine sizes');
   await server.kill();
 
   // Whatever is kept for the panel, the page comes, removes it, and shows the end of the next match as always.
@@ -496,6 +556,68 @@ try {
   assert.deepEqual(await summary(), [firstCard(played), finalPanel(played)]);
   await server.kill();
   console.log(`out of the way: someone writing in Ask or Chat is not moved by a summary (by the scoreboard of the second innings: ${JSON.stringify(moves)} px), a prediction is made beside the end of the match, and damaged data never breaks the page`);
+
+  // Someone who is about to press a prediction button never misses it: in 186 balls, over the end of an innings, the end of the match and into the next one, no button moves or changes its size. (The page is watched in every frame.)
+  // The server sends balls that are close together in one go. Here the page gets them one by one, so that it draws every one of them.
+  const oneByOne = (await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class extends WebSocket { set onmessage(take) { const waiting = []; super.onmessage = (e) => waiting.push(e); setInterval(() => { if (waiting.length) take(waiting.shift()); }, 35); } };` })).identifier;
+  const drawn: number[] = [];
+  for (const [width, height] of [[320, 568], [1440, 900]] as const) {
+    server = await serverAt(played.length - 186, 20, 4_000);
+    await size(width, height);
+    await open();
+    await js(`(() => {
+      const at = () => [...document.querySelectorAll('.picks button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height].map(Math.round).join(' '); }).join(', ');
+      window.spots = [at()]; window.scores = new Set(); window.ended = 0;
+      const look = () => { const now = at(); if (now !== spots.at(-1)) spots.push(now); scores.add(document.querySelector('.board').textContent); if (!ended && /win|tied/.test(document.querySelector('.chase')?.textContent)) ended = scores.size; requestAnimationFrame(look); };
+      look();
+    })()`);
+    await until('the balls so far', `document.querySelectorAll('.feed li').length === ${played.length - 186}`);
+    await sleep(9_000);
+    await until('the first over of the next match', `ended > 0 && document.querySelector('.board .team').textContent === 'Coastal Kings'`);
+    drawn.push(await js<number>('ended'));
+    assert.equal(await js('spots.length'), 1, `${width} px: ${JSON.stringify(await js('spots.slice(0, 5)'))}`);
+    assert.ok(drawn.at(-1)! > 180, `only ${drawn.at(-1)} of 186 balls were drawn`);
+    await server.kill();
+  }
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: oneByOne });
+  console.log(`the prediction buttons did not move in a whole match, 186 balls of it live, at 320 and at 1440 px (${drawn.join(' and ')} different scoreboards drawn one by one)`);
+
+  // On a wide window there are two lists of tabs, and on the widest the match has none. AI is named once, and not beside every ball.
+  await newDatabaseWith(played.slice(0, 70), NEVER);
+  server = await startServer({ BALL_MS: String(NEVER), COMMENTARY_FILE: 'server/data/commentary.json' });
+  await size(1440, 900);
+  await open();
+  const lists = () => js<unknown>(`[...document.querySelectorAll('[role=tablist]')].map((l) => [l.ariaLabel, ...[...l.children].map((t) => t.textContent)])`);
+  const fans = ['Fans', 'Leaderboard', 'Ask', 'Chat'];
+  assert.deepEqual(await lists(), [['The match', 'Ball by ball', 'Scorecard'], fans]);
+  assert.equal(await js(`new Set([...document.querySelectorAll('[id]')].map((e) => e.id)).size === document.querySelectorAll('[id]').length`), true); // each tab still points at its own panel
+  await js(`document.querySelector('[role=tab]').focus()`);
+  await press('ArrowRight');
+  assert.equal(await js('document.activeElement.textContent'), 'Scorecard');
+  await press('ArrowRight');
+  await openTab('Chat');
+  assert.deepEqual(await js(`[...document.querySelectorAll('[role=tab][aria-selected=true]')].map((t) => t.textContent)`), ['Ball by ball', 'Chat']); // the arrows stay in their list
+  assert.deepEqual(await js(`[document.querySelectorAll('.written').length, document.querySelectorAll('.feed .source').length]`), [0, 70]); // templates only
+  for (let n = 71; n <= 73; n++) { await bowlNow(); await until('a ball', `document.querySelectorAll('.feed li').length === ${n}`); }
+  assert.deepEqual(await js(`[document.querySelectorAll('.written').length, [...document.querySelectorAll('.feed li')].slice(0, 4).map((l) => !!l.querySelector('.source')), document.querySelectorAll('.now .source').length]`), [1, [false, false, false, true], 0]);
+  await size(1600, 900);
+  await until('three columns', `document.querySelectorAll('[role=tablist]').length === 1`);
+  assert.deepEqual([await lists(), await js(`[...document.querySelectorAll('.group > h2')].map((h) => h.textContent)`), await js(`!!document.querySelector('.feed') && !!document.querySelector('.innings')`)], [[fans], ['Ball by ball', 'Scorecard'], true]);
+  // Turning a tablet: what was chosen last stays open, with the text in it.
+  await openTab('Ask');
+  await js(`document.querySelector('.ask input').focus()`);
+  await cdp('Input.insertText', { text: 'Who is' });
+  await size(1024, 900);
+  await until('one list', `document.querySelectorAll('[role=tab]').length === 5`);
+  assert.deepEqual([await js(chosen), await js(`document.querySelector('.ask input').value`)], ['Ask', 'Who is']);
+  await size(1440, 900);
+  await until('two lists', `document.querySelectorAll('[role=tablist]').length === 2`);
+  assert.deepEqual([await js(`[...document.querySelectorAll('[role=tab][aria-selected=true]')].map((t) => t.textContent)`), await js(`document.querySelector('.ask input').value`)], [['Ball by ball', 'Ask'], 'Who is']);
+  await size(390, 844);
+  await until('one bar', `document.querySelectorAll('[role=tab]').length === 5`);
+  assert.deepEqual(await js(`(() => { const l = document.querySelector('[role=tablist]'), r = l.getBoundingClientRect(); return [getComputedStyle(l).position, r.bottom === innerHeight, document.querySelectorAll('[role=tablist]').length]; })()`), ['fixed', true, 1]);
+  await server.kill();
+  console.log('tabs: two lists at 1440 px, one beside two open columns at 1600 px, one bar at the bottom at 390 px, and AI is named once');
 
   // 4. Voice Ask with a simulated recogniser: no microphone, no speech service and no AI. Like a real one it starts only once,
   // and after abort() it can still send late words before it ends.
@@ -535,8 +657,8 @@ try {
   server = await serverAt(70, NEVER);
   await size(320);
   await openAsk(SPEECH);
-  await shows({ button: '🎤 Speak', text: '', status: READY, requests: 0 });
-  assert.ok(await js(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.voice button').getBoundingClientRect().height >= 44`), 'the button fits on a small phone');
+  await shows({ button: 'Speak', text: '', status: READY, requests: 0 });
+  assert.ok(await js(`document.documentElement.scrollWidth <= innerWidth && document.querySelector('.voice button').getBoundingClientRect().height >= 44 && document.querySelector('.voice button svg').getAttribute('aria-hidden') === 'true'`), 'the button fits on a small phone, and its drawn microphone is not read out');
   const speakButton = (await cdp('Accessibility.getFullAXTree')).nodes.find((n: any) => n.role?.value === 'button' && n.name?.value === 'Speak');
   assert.match(speakButton.description.value, /may send your voice to an outside speech service/);
 
@@ -544,7 +666,7 @@ try {
   await shows({ button: 'Cancel', status: 'Listening. If your browser asks, allow the microphone.' });
   await picture('voice-listening');
   await recogniser(`hear(' who is the top scorer ')`, 'end()');
-  await shows({ button: '🎤 Speak', text: 'who is the top scorer', status: 'Check your question, then press Ask.', requests: 0, answers: [] }); // filled in, not sent
+  await shows({ button: 'Speak', text: 'who is the top scorer', status: 'Check your question, then press Ask.', requests: 0, answers: [] }); // filled in, not sent
   assert.equal(await js(`document.activeElement.getAttribute('aria-label')`), 'Your question about this match');
   await type(' in the first innings');
   await shows({ text: 'who is the top scorer in the first innings', requests: 0 });
@@ -564,18 +686,18 @@ try {
     await speak();
     await shows({ button: 'Cancel', error: false }); // the last message is gone
     await recogniser(does, 'end()');
-    await shows({ button: '🎤 Speak', text: '', status, error: true, requests: 0 });
+    await shows({ button: 'Speak', text: '', status, error: true, requests: 0 });
   }
   await js('window.broken = true');
   await speak();
-  await shows({ button: '🎤 Speak', status: failed, error: true });
+  await shows({ button: 'Speak', status: failed, error: true });
   await js('window.broken = false');
 
   await type('who is batting');
   await speak();
   await speak(); // it says "Cancel" now
   await sleep(LATE);
-  await shows({ button: '🎤 Speak', text: 'who is batting', status: READY, error: false });
+  await shows({ button: 'Speak', text: 'who is batting', status: READY, error: false });
   const made = await js<number>('sessions.length');
   await js(`for (let i = 0; i < 6; i++) document.querySelector('.voice button').click()`);
   await sleep(LATE);
@@ -584,13 +706,13 @@ try {
   await tab('Chat');
   await sleep(LATE);
   await tab('Ask');
-  await shows({ button: '🎤 Speak', text: '', status: READY });
+  await shows({ button: 'Speak', text: '', status: READY });
   await type('what is the score');
   await speak();
   await pressAsk();
   await until('the answer', `document.querySelectorAll('.ask ol li').length === 1`);
   await sleep(LATE);
-  await shows({ button: '🎤 Speak', text: '', status: READY, requests: 1 });
+  await shows({ button: 'Speak', text: '', status: READY, requests: 1 });
   assert.deepEqual(await js(`[sessions.length, most, sessions.filter((s) => s.on).length]`), [made + 3, 1, 0]);
 
   // The steps of a real person, key by key: type "Who is", press Speak, say "the top scorer".
@@ -605,20 +727,20 @@ try {
   await recogniser(`hear('the top scorer')`);
   await shows({ button: 'Cancel', text: 'Who is the top scorer' });
   await recogniser(`hear('the top scorer')`, 'end()');
-  await shows({ button: '🎤 Speak', text: 'Who is the top scorer', status: 'Check your question, then press Ask.', requests: 0 });
+  await shows({ button: 'Speak', text: 'Who is the top scorer', status: 'Check your question, then press Ask.', requests: 0 });
   // The question is changed while the browser goes on, first before the final words and then after them.
   await write('Who is');
   await speak();
   await recogniser(`hear('the top', false)`);
   await write('Who was');
   await recogniser(`hear('the top scorer')`, 'end()');
-  await shows({ button: '🎤 Speak', text: 'Who was the top scorer', requests: 0 });
+  await shows({ button: 'Speak', text: 'Who was the top scorer', requests: 0 });
   await speak();
   await recogniser(`hear('in the first')`);
   await shows({ button: 'Cancel', text: 'Who was the top scorer in the first' });
   await write('Who was the top scorer in the second innings');
   await recogniser(`hear('in the first innings')`, 'end()');
-  await shows({ button: '🎤 Speak', text: 'Who was the top scorer in the second innings', status: 'Check your question, then press Ask.', requests: 0, answers: [] });
+  await shows({ button: 'Speak', text: 'Who was the top scorer in the second innings', status: 'Check your question, then press Ask.', requests: 0, answers: [] });
 
   // A session that is over changes nothing any more, however late the browser reports. First one whose start failed.
   const LISTENING = { button: 'Cancel', text: '', status: 'Listening. If your browser asks, allow the microphone.', error: false };
@@ -628,13 +750,13 @@ try {
   await speak();
   await js('window.broken = false');
   await late(-1);
-  await shows({ button: '🎤 Speak', text: '', status: failed, error: true });
+  await shows({ button: 'Speak', text: '', status: failed, error: true });
   await speak();
   await late(-2);
   await shows(LISTENING);
   // Then a cancelled one: no new session before it has ended, and nothing happens when it says so twice.
   await js(`for (let i = 0; i < 2; i++) document.querySelector('.voice button').click()`);
-  await shows({ button: '🎤 Speak', status: READY });
+  await shows({ button: 'Speak', status: READY });
   assert.equal(await js('sessions.length'), 2);
   await speak();
   await late(-2);
@@ -646,7 +768,7 @@ try {
   })()`);
   assert.deepEqual(await js('[sessions.length, sessions.at(-1).aborted]'), [3, true]);
   await sleep(LATE);
-  await shows({ button: '🎤 Speak', text: '', status: READY });
+  await shows({ button: 'Speak', text: '', status: READY });
   await speak();
   await late(-2);
   await shows(LISTENING);
@@ -656,7 +778,7 @@ try {
   await recogniser(`hear('the top')`);
   await shows({ button: 'Cancel', text: 'who is the top' });
   await recogniser(`hear(' the top scorer ')`, 'end()');
-  await shows({ button: '🎤 Speak', text: 'who is the top scorer', status: 'Check your question, then press Ask.' });
+  await shows({ button: 'Speak', text: 'who is the top scorer', status: 'Check your question, then press Ask.' });
   await type(' in the ');
   await speak();
   await recogniser(`hear('first innings')`, 'end()');

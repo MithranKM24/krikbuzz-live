@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { memo, useState, type FormEvent } from 'react';
+import type { ChatMessage, LiveBall } from '../../shared/cricket.ts';
 import { askToLogIn } from './Account.tsx';
 import { api, ApiError, useSession } from './api.ts';
 import type { Feed } from './feed.ts';
+import { overs } from './view.ts';
 
-export function Chat({ messages }: { messages: Feed['chat'] }) {
+export function Chat({ messages, balls }: { messages: Feed['chat']; balls: LiveBall[] }) {
   const session = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -40,14 +42,24 @@ export function Chat({ messages }: { messages: Feed['chat'] }) {
       {messages === null && <p>The chat did not load. Trying again.</p>}
       {messages?.length === 0 && <p>No messages yet. Yours can be the first.</p>}
       <ol aria-label="Messages, newest first" aria-live="polite">
-        {messages?.toReversed().map((m) => (
-          <li key={m.id}>
-            <strong>{m.name}{m.userId === session?.user.id && ' (you)'}</strong>
-            <time dateTime={new Date(m.at).toISOString()}>{new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-            <p>{m.text}</p>
-          </li>
-        ))}
+        {messages?.toReversed().map((m) => <Message key={m.id} message={m} mine={m.userId === session?.user.id} over={overAt(balls, m.at)} />)}
       </ol>
     </div>
   );
 }
+
+/** The newest ball when it was sent, or null when that was in another match. */
+function overAt(balls: LiveBall[], at: number) {
+  const ball = balls.findLast((b) => b.at <= at);
+  return ball ? overs(ball) : null;
+}
+
+/** On its own, so that a ball does not draw 200 messages again. */
+const Message = memo(({ message: m, mine, over }: { message: ChatMessage; mine: boolean; over: string | null }) => (
+  <li className={mine ? 'me' : undefined}>
+    <strong>{m.name}{mine && ' (you)'}</strong>
+    {over && <span className="when">over {over}</span>}
+    <time dateTime={new Date(m.at).toISOString()}>{new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+    <p>{m.text}</p>
+  </li>
+));

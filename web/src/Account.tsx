@@ -49,8 +49,13 @@ export function LoginDialog() {
   return (
     <dialog ref={listen} aria-labelledby="login-title" className="login">
       <form onSubmit={submit}>
-        <h2 id="login-title">{joining ? 'Create an account' : 'Log in'}</h2>
-        <p>Log in to predict overs, join the leaderboard and chat. Watching needs no account.</p>
+        <header>
+          <h2 id="login-title">{joining ? 'Create an account' : 'Log in'}</h2>
+          <p>Predict overs, climb the leaderboard and chat. Watching needs no account.</p>
+        </header>
+        <div className="switch" role="group" aria-label="Do you have an account?">
+          {[false, true].map((is) => <button key={String(is)} type="button" aria-pressed={joining === is} onClick={() => { setJoining(is); setError(''); }}>{is ? 'I am new here' : 'I have an account'}</button>)}
+        </div>
         {joining && <label>Name <span>Shown to other fans</span><input name="name" autoComplete="nickname" required maxLength={40} /></label>}
         <label>Email<input name="email" type="email" autoComplete="email" required maxLength={200} /></label>
         <label>Password {joining && <span>At least 6 characters</span>}
@@ -61,9 +66,6 @@ export function LoginDialog() {
           <button type="submit" disabled={busy}>{busy ? 'One moment' : joining ? 'Create account' : 'Log in'}</button>
           <button type="button" className="plain" onClick={() => dialog.current?.close()}>Cancel</button>
         </div>
-        <button type="button" className="link" onClick={() => { setJoining(!joining); setError(''); }}>
-          {joining ? 'I already have an account' : 'I am new here, create an account'}
-        </button>
       </form>
     </dialog>
   );

@@ -4,11 +4,13 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 **Live on Railway since 25 December 2026.** The live app runs commit `a213283` of 26 December. It includes the [innings summary](#innings-summary) and two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). On the live link the summary was checked with a script and the two bonus features by hand, all in Chrome on one computer.
 
+**A new look is ready and not live yet.** It is called Scoreboard End and is in the branch `ui/scoreboard-end`. The live app still has the earlier look, without the chart of the runs in each over. [What is different](DESIGN.md#the-page-scoreboard-end)
+
 | | |
 |---|---|
 | Live link | <https://krikbuzz-live-app-production.up.railway.app> |
 | How it works inside | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Questions that Ask the match supports | [DESIGN.md](DESIGN.md) |
+| Questions that Ask the match supports, and the design of the new page | [DESIGN.md](DESIGN.md) |
 
 **Two things to know first**
 
@@ -45,7 +47,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | All visitors share Groq's free limits: 100 requests a day for each of three models |
 | **M6a** A line of AI commentary for every ball | **Implemented with limitations** | Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
 | **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI. Only one real question has followed, which is not a new test |
-| **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit |
+| **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,200 pixels wide. Not tested in Safari, Firefox or a mobile browser, or with a screen reader. A phone was used on the live link, but only to check the login limit. The [new look](#redesign-26-december-2026-not-live) was tested from 320 to 1,920 pixels, and looked at on one Android phone |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary with 3 highlights (good to have) | **Built and live**, completed and deployed on 26 December | Three highlights with figures from the stored balls, labelled "AI" or "Template". At the end of a match they stay in a panel for 9 seconds. The sentences were written ahead by an AI and reviewed by a person, who corrected 3 of the 13. **No AI is asked when an innings ends.** Checked on the live link in Chrome on one computer only. [Innings summary](#innings-summary) |
 | **Bonus** Voice questions | **Built and live** | A "Speak" button in the Ask tab fills the question box. You send the question yourself. Checked by hand in Chrome on one computer only. [Voice input](#voice-input) |
@@ -60,7 +62,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 |---|---|
 | Server | Node.js 24, Express 5, `ws` for WebSockets, `pg`, `zod`, `jsonwebtoken`. TypeScript, run directly by Node |
 | Database | PostgreSQL 17 |
-| Web page | React 19, Vite 8, TypeScript, plain CSS |
+| Web page | React 19, Vite 8, TypeScript, plain CSS. The new look has one font, Sofia Sans Extra Condensed ([SIL Open Font License](web/public/fonts/sofia-sans-extra-condensed-OFL.txt)) |
 | AI | Groq's free plan |
 | Tests | The test runner built into Node, and headless Chrome |
 
@@ -269,6 +271,22 @@ On one Mac, with Node 24.20 and PostgreSQL 17.11. The automatic checks ran after
 
 The 134 tests cover, among others: two servers on one database, killing the server 20 times, a prediction sent while the over starts, reconnecting with missed balls, 100 questions at once, 120 signups at once, every figure of 300 whole matches, the highlights of 400 matches against a second calculation by PostgreSQL, the sentences of 4,000 innings, and the saved scorecard after every ball of 5 matches.
 
+### Redesign, 26 December 2026, not live
+
+**These results are for the new look in the branch `ui/scoreboard-end`, on one Mac. It is not deployed, and nothing here was checked on the live link.** The table above is for the version that is live. The tests used their own PostgreSQL server. The project's databases, Groq and the internet were blocked for them.
+
+| Check | Result |
+|---|---|
+| All automatic tests, in two halves at the same time, each with its own database | **135 passed, 0 failed, 0 skipped** |
+| `npm run typecheck`, `npm run build` | Passed |
+| `npm run test:browser` | Passed. New in it: the prediction buttons stay in place for a whole match, the chart can be read at nine sizes, the panel at the end of a match hides nothing, and the two groups of tabs |
+| A whole match at 19 window sizes from 320 to 1,920 pixels wide, with a script and made-up balls | The prediction buttons moved 0 times, nothing was wider than the window, and "Closes after" was right for every ball |
+| 3,000 texts for the end of a match, at 20 sizes | Every sentence whole, without scrolling. The smallest letters were 12.4 pixels |
+| Size of the page, compressed | 121 kB, before 82 kB. 31 kB of the difference is the font |
+| Processor time for each ball, slowed down 4 times | **Not measured on the exact final build**, but shortly before the last small CSS changes: phone 17.2 ms, before the redesign 16.8 ms. Wide window 18.1 ms, before the redesign 17.6 ms |
+
+**Not tested:** Safari, Firefox and screen readers. The project lead looked at it on one Android phone, before the last small corrections. The keyboard of a phone was only imitated.
+
 ### Load test
 
 **On one computer, with the server, the database and all 100 viewers on it, so there was no internet delay.** It does not prove the 1-second rule for a live link. 50 people watched live for 10 minutes while 50 others replayed all 1,240,000 stored balls. The balls used template commentary.
@@ -388,7 +406,7 @@ Every group had to reach its mark, so the test was **not passed**. The AI answer
 > 2. With 2/35 in 4 overs, Zane Iyer led the bowling.
 > 3. Arjun Vale and Rohan Pike put on 48 runs off 38 balls, the top partnership.
 
-- **Where it is.** The summary of the first innings stands above the balls in the "Ball by ball" tab while the second innings is played. At the end of a match a panel shows the result and the highlights for 9 seconds, also over the start of the next match. "Close" or Escape removes it sooner.
+- **Where it is.** The summary of the first innings stands above the balls in the "Ball by ball" tab while the second innings is played. At the end of a match a panel shows the result and the highlights for 9 seconds, also over the start of the next match. "Close" or Escape removes it sooner. In the new look the panel stands in the place of the score.
 - **Every figure is calculated by our own code from the stored balls,** and most by the functions that the Scorecard tab uses. No AI calculates anything.
 
 **The highlights.** The first three that exist are shown, always in this order:
@@ -465,6 +483,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 25 Dec 2026 | Groq, `gpt-oss-20b` and `gpt-oss-120b` | Three real requests in a local check: two chat messages and one question |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Railway setup and checks of the live link |
 | 26 Dec 2026 | Claude Code (Opus 5.6) | Documentation after the deployment, voice input for Ask the match, the offline scorecard, and the deployment and live checks of both. Then the innings summary: calculation, page, checks of the sentences, tests, deployment and live checks |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | The new look of the page, Scoreboard End: design, code, tests and documentation. Mithran K M chose and approved it. Not deployed yet |
 | 26 Dec 2026 | Groq, `gpt-oss-120b` | Two requests for the sentences of the innings summary, without any match data. A person approved 13 and corrected 3 of these |
 | 26 Dec 2026 | Groq, chat moderation | Live Groq-assisted chat moderation testing in the live app, with a fan account for evaluators. 13 messages were tried: 12 were posted, and 1 abusive message was refused with a warning and not posted. These are messages and not requests to Groq: our word list can refuse a message without asking the AI, and one message can need more than one request |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |

@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `a213283` of 26 December, which has everything described here as built.
+- **What this describes:** the implementation on 26 December 2026. The live app runs commit `a213283` of 26 December, which has everything described here as built, with an earlier look of the page. **The new look, Scoreboard End, is in the branch `ui/scoreboard-end` and not live yet.** [DESIGN.md](DESIGN.md#the-page-scoreboard-end) describes it.
 - **Deployed on Railway since 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -73,6 +73,7 @@ flowchart LR
 The frontend is React 19, built by Vite into `web/dist` and served by the same Node process. So there is one address, and no cross-origin setup.
 
 - `feed.ts` follows the match. `view.ts` works out what to show. Neither uses React, so both are tested directly.
+- The layout for phones, tablets and wide windows is in one CSS file. [DESIGN.md](DESIGN.md#the-page-scoreboard-end) has the design of the new page and its rules.
 - There are screens for loading, empty and failed states, for example "Loading the leaderboard", "No messages yet" and "Connection lost", with the time of the last ball on the screen.
 - **Accessibility basics:** the standard tab pattern with arrow keys, labels for tables and forms, and text beside every coloured badge. Only fours, sixes, wickets and the last ball of an over are announced, because a screen reader could not finish a sentence for every ball. A real screen reader has not been tried.
 - The login is kept in the browser's `localStorage`. See [section 8](#8-login-and-roles) for the risk.
@@ -558,7 +559,7 @@ The price is that this is not a new summary for each innings. It says which fact
 |---|---|
 | During the first innings | No summary. The highlights need a finished innings |
 | From the last ball of the first innings until the next match starts | A card with score, overs, run rate and highlights, above the balls in the "Ball by ball" tab |
-| From the last ball of the match, for 9 seconds | A panel with the same and the result. It stays over the first balls of the next match. "Close" or Escape removes it sooner |
+| From the last ball of the match, for 9 seconds | A panel with the same and the result. It stays over the first balls of the next match. "Close" or Escape removes it sooner. In the live app it floats over the page. In the new design it stands in the place of the score |
 
 - The end of a match is kept in the tab's `sessionStorage`. So a refresh shows the panel only for the time that is left, and a closed one does not come back. A damaged entry is removed.
 - On a narrow screen the panel waits while someone is writing in Ask or Chat.
@@ -584,7 +585,7 @@ The price is that this is not a new summary for each innings. It says which fact
 **Known limits**
 
 - Four of the six highlights have one sentence only, so the wording repeats from innings to innings.
-- On a screen 320 pixels wide the panel can cover the prediction buttons at some scroll positions.
+- In the live app the panel can cover the prediction buttons at some scroll positions, on a screen 320 pixels wide. In the new design it cannot.
 - Safari, Firefox and real phones have not been tested. The check on the live link was in Chrome on one computer, at one window size.
 
 ### Offline scorecard

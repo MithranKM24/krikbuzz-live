@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from './api.ts';
+import { Microphone } from './icons.tsx';
 
 export type Asked = { id: number; question: string; answer: string };
 const EXAMPLES = ['What is the score?', 'Who is the top scorer?', 'Who has the best bowling figures?', 'What happened in the last over?'];
@@ -109,7 +110,7 @@ export function Ask({ asked, onAnswer }: { asked: Asked[]; onAnswer: (a: Omit<As
       <p role="status" className={error ? 'error' : 'hint'}>{error || (busy ? 'Looking it up' : voice === 'listening' ? 'Listening. If your browser asks, allow the microphone.' : voice === 'heard' ? 'Check your question, then press Ask.' : 'Every figure is worked out from the stored balls of this match.')}</p>
       {Speech && (
         <div className="voice">
-          <button type="button" className="plain" aria-describedby="voice-note" aria-disabled={busy} onClick={speak}>{voice === 'listening' ? 'Cancel' : <><span aria-hidden="true">🎤 </span>Speak</>}</button>
+          <button type="button" className="plain" aria-describedby="voice-note" aria-disabled={busy} onClick={speak}>{voice === 'listening' ? 'Cancel' : <><Microphone />Speak</>}</button>
           <p id="voice-note" className="hint">Your browser may send your voice to an outside speech service. We never receive or store it.</p>
         </div>
       )}

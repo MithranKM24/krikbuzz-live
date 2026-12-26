@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { BUCKETS, type Bucket, type LiveBall, type Prediction } from '../../shared/cricket.ts';
 import { askToLogIn } from './Account.tsx';
 import { api, ApiError, useSession } from './api.ts';
-import { byOver, openFor, teamName } from './view.ts';
+import { Overs } from './Overs.tsx';
+import { byOver, closes, nick, openFor, teamName } from './view.ts';
 
 type Over = Pick<Prediction, 'match' | 'innings' | 'over'>;
 const same = (a: Over, b: Over) => a.match === b.match && a.innings === b.innings && a.over === b.over;
@@ -53,24 +54,28 @@ function Picks({ balls, loggedIn }: { balls: LiveBall[]; loggedIn: boolean }) {
   const runs = (p: Prediction) => byOver(balls).find((o) => o.innings === p.innings && o.over === p.over)?.runs;
   return (
     <section className="predict" aria-labelledby="predict-title">
-      <h2 id="predict-title">{open.match === latest.match ? '' : 'Next match: '}Predict over {open.over}</h2>
-      <p>How many runs will {teamName(open.innings)} score in it? Closes when the over starts.</p>
+      <div className="question">
+        <h2 id="predict-title">{open.match !== latest.match ? 'Next match, over 1' : open.innings !== latest.innings ? `${nick(open.innings)}, over 1` : `Predict over ${open.over}`}</h2>
+        <p className="sr">How many runs will {teamName(open.innings)} score in it?</p>
+        <p className="closes">{closes(balls)}</p>
+      </div>
       <div className="picks" role="group" aria-labelledby="predict-title">
         {BUCKETS.map((bucket) => (
           // aria-disabled and not disabled, so the keyboard keeps its place after a pick
           <button key={bucket} type="button" aria-pressed={picked?.bucket === bucket} aria-disabled={!!picked || busy} onClick={() => pick(bucket)}>
-            {bucket}<span className="sr"> runs</span>
+            {bucket}<span> runs</span>
           </button>
         ))}
       </div>
       <p role="status" className={error ? 'error' : 'hint'}>
         {error || (picked ? `Your pick is ${picked.bucket} runs. It cannot be changed.` : '10 points for the right range, 3 for the one next to it.')}
       </p>
-      <ol className="mine" aria-label="Your last predictions" aria-live="polite">
+      <Overs balls={balls} mine={mine} />
+      <ol className={loggedIn ? 'mine' : 'sr'} aria-label="Your last predictions" aria-live="polite">
         {mine.filter((p) => p.match === latest.match && !same(p, open)).slice(0, 3).map((p) => (
           <li key={`${p.innings}-${p.over}`}>
             <span>Over {p.over}</span>
-            <span>You said {p.bucket}{p.status === 'scored' && `, it was ${runs(p)}`}</span>
+            <span>You said {p.bucket}{p.status === 'scored' && runs(p) !== undefined && `, it was ${runs(p)}`}</span>
             <strong>{p.status === 'scored' ? `${p.points} points` : p.status === 'void' ? 'Not bowled' : 'In play'}</strong>
           </li>
         ))}
