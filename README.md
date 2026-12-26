@@ -279,13 +279,15 @@ The 134 tests cover, among others: two servers on one database, killing the serv
 |---|---|
 | All automatic tests, in two halves at the same time, each with its own database | **135 passed, 0 failed, 0 skipped** |
 | `npm run typecheck`, `npm run build` | Passed |
-| `npm run test:browser` | Passed. New in it: the prediction buttons stay in place for a whole match, the chart can be read at nine sizes, the panel at the end of a match hides nothing, and the two groups of tabs |
+| `npm run test:browser` | On the latest version, 2 of 3 complete browser-test runs passed. One stopped at the existing tab-list timing check (line 618), which was not changed. New in the test: the prediction buttons stay in place for a whole match, the chart can be read at nine sizes, the panel at the end of a match hides nothing, and the two groups of tabs |
 | A whole match at 19 window sizes from 320 to 1,920 pixels wide, with a script and made-up balls | The prediction buttons moved 0 times, nothing was wider than the window, and "Closes after" was right for every ball |
 | 3,000 texts for the end of a match, at 20 sizes | Every sentence whole, without scrolling. The smallest letters were 12.4 pixels |
 | Size of the page, compressed | 121 kB, before 82 kB. 31 kB of the difference is the font |
 | Processor time for each ball, slowed down 4 times | **Not measured on the exact final build**, but shortly before the last small CSS changes: phone 17.2 ms, before the redesign 16.8 ms. Wide window 18.1 ms, before the redesign 17.6 ms |
 
-**Not tested:** Safari, Firefox and screen readers. The project lead looked at it on one Android phone, before the last small corrections. The keyboard of a phone was only imitated.
+**Tried by hand on one Android phone, with Chrome 159, held sideways (873 × 393 pixels) and with its normal full-width keyboard.** A tap on the box in Ask or Chat opens a small writing view in full screen. The box and its button stayed visible and usable above the keyboard. All 7 taps on "Ask" and "Send" were sent the first time, and afterwards the page was where it had been before. The phone used the real pages of the app with a made-up server, so this checked writing and sending, and not the answers or the AI check of the chat.
+
+**Not tested:** Safari, Firefox, iPhones, other Android browsers, the installed app and screen readers. Only one phone and one version of Chrome were used. When full screen opens, Chrome shows a notice for about 4 seconds, and on phones with a lower screen it can cover part of the box for that time.
 
 ### Load test
 
