@@ -44,7 +44,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 |---|---|---|
 | **M1** Signup, login, fan and admin roles checked on the server | Built | |
 | **M2** Every ball stored with a number, scoreboard, scorecard | Built | |
-| **M3** Every ball to every fan within 1 second, replay after a lost connection | Built | **Two tests of 3 minutes with 50 viewers on the live link: the second met the 1-second rule, the first did not.** On 27 December the slowest delivery took 0.71 seconds. On 25 December one live ball took 1.16 seconds to reach its last viewer. No ball was lost in either. [Results](#live-link-27-december-2026-50-viewers) |
+| **M3** Every ball to every fan within 1 second, replay after a lost connection | Built | **Three tests of 3 minutes with 50 viewers on the live link: the first did not meet the 1-second rule, the second and third did.** On 25 December one live ball took 1.16 seconds to reach its last viewer. On 27 December the slowest live deliveries took 0.71 and 0.77 seconds. No ball was lost in any of them. [Results](#live-link-27-december-2026-50-viewers-third-run) |
 | **M4** Predictions, locking, points, live leaderboard | Built | |
 | **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | All visitors share Groq's free limits: 100 requests a day for each of three models |
 | **M6a** A line of AI commentary for every ball | **Implemented with limitations** | Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
@@ -335,7 +335,7 @@ The list of 243 questions is not in the repository. Its 33 questions that must b
 
 ### Live link, 25 December 2026
 
-**One run of 3 minutes: 73 balls to 50 viewers, all on one Mac with an unstable connection.** No ball was missing, repeated or out of order, and no viewer was disconnected unexpectedly. Delivery time runs from the moment a ball is bowled until it arrives, and assumes that both clocks agree.
+**One run of 3 minutes: 73 balls to 50 viewers, all on one Mac with an unstable connection, probably the hotspot of an Android phone.** Shortly before the run, the Mac's Wi-Fi carried the marking that Android hotspots send. It was not confirmed to be home Wi-Fi. No ball was missing, repeated or out of order, and no viewer was disconnected unexpectedly. Delivery time runs from the moment a ball is bowled until it arrives, and assumes that both clocks agree.
 
 | Deliveries | Number | Later than 1 second |
 |---|---|---|
@@ -347,7 +347,7 @@ The list of 243 questions is not in the repository. Its 33 questions that must b
 
 - **The first ball is connection setup and not a live failure.** 34 of the 50 viewers connected only after it was bowled, the last one 1,070 ms after.
 - **The 59th ball is a real live delay.** It took 1,161 ms to reach its last viewer, although all 50 had been connected for more than a minute. The cause is not known.
-- **The 10 late deliveries were on these two balls only.** The test did not record how they divide, so between 1 and 9 of the 3,540 live deliveries were late. One is enough: **this run did not meet the 1-second rule.** [The second run](#live-link-27-december-2026-50-viewers), on 27 December, did.
+- **The 10 late deliveries were on these two balls only.** The test did not record how they divide, so between 1 and 9 of the 3,540 live deliveries were late. One is enough: **this run did not meet the 1-second rule.** The [second](#live-link-27-december-2026-50-viewers) and [third](#live-link-27-december-2026-50-viewers-third-run) runs, on 27 December, did.
 - **Typical delivery time:** median 162 ms, 99% within 339 ms. Both are for the 3,590 timed deliveries, so they include the first ball.
 - **Reconnecting:** 10 viewers were cut off for 15 seconds. All got their 6 missed balls within 0.33 seconds of reconnecting.
 - **Server:** CPU at most 0.05 of a core, memory at most 266 MB.
@@ -453,10 +453,47 @@ Checks of the deployment of the new look at 22:09 IST: commit `010627a622abd4274
 
 **What this does not show:**
 
-- **It is not a guarantee.** These are two short runs, and one of them had a late live ball. Its cause is still not known. The server was almost idle both times, so the network is likely.
-- **All viewers were on one Mac and one network.** Longer times, other networks and more than 50 viewers have not been tested on the live link.
+- **It is not a guarantee.** All [three runs](#live-link-27-december-2026-50-viewers-third-run) were short, and the first had a late live ball. Its cause is still not known. The server was almost idle in every run, so the network is likely.
+- **All viewers were on one Mac and one network.** Longer times, viewers on several networks at once and more than 50 viewers have not been tested on the live link.
 - **It assumes that both clocks agree.** The clock of the Mac was checked against a time server. The clock of the server could not be checked.
-- The script of the two runs is not in the repository.
+- The script of the runs is not in the repository.
+
+### Live link, 27 December 2026, 50 viewers, third run
+
+**Every live ball reached every connected viewer within 1 second, the slowest after 770 ms.** It ran once, for 3 minutes from 13:54 IST, on the deployment of commit `ddf408f`. The viewers were on one Mac on home Wi-Fi, as the project lead confirmed. The script was the one of the second run.
+
+| | First run, 25 December | Second run, 27 December | Third run, 27 December |
+|---|---|---|---|
+| Network | Probably the hotspot of an Android phone | Mobile data of a phone | Home Wi-Fi |
+| Balls to 50 viewers | 73 | 74 | 73 |
+| All deliveries | 3,650 | 3,700 | 3,650 |
+| Missing, repeated or out of order | 0 | 0 | 0 |
+| Replayed after reconnecting, not timed | 60 | 60 | 70 |
+| **Live deliveries, to viewers already connected** | 3,540 | 3,631 | **3,545** |
+| **Live, later than 1 second** | **At least 1** | **0** | **0** |
+| **Slowest live delivery** | **1,161 ms** | **707 ms** | **770 ms** |
+| Live, average | Not recorded | 164 ms | 166 ms |
+| Live, median, 95%, 99% | Not recorded | 169, 252, 262 ms | 150, 296, 350 ms |
+| All timed deliveries, with the first ball | 3,590 | 3,640 | 3,580 |
+| Of these, later than 1 second | 10 | 0 | 3 |
+| Of these, the slowest | 1,161 ms | 707 ms | 1,067 ms |
+| Of these, median, 95%, 99% | 162, 256, 339 ms | 169, 252, 262 ms | 150, 297, 415 ms |
+| **1-second rule for live balls** | **Not met** | **Met** | **Met** |
+
+The first run did not record each delivery with its viewer. So its live deliveries leave out the whole first ball.
+
+- **The 3 deliveries later than 1 second in the third run were not live.** They were the first ball, which was bowled while 35 of the 50 viewers were still connecting. These three viewers connected 1,012 to 1,058 ms after it was bowled, and had it within 9 ms of connecting. The 15 viewers who were already connected got it after 132 to 144 ms.
+- **Reconnecting:** 10 viewers were cut off on purpose for about 15 seconds and missed 7 balls each. All 10 got exactly those 7 balls, in the right order, within 0.23 seconds including the time to connect.
+- **Connections:** all 50 viewers were connected after 1.64 seconds, and none was disconnected unexpectedly.
+- **Server:** CPU at most 0.02 of a core, memory at most 244 MB.
+- **Other requests:** besides the viewers, the script made 10 small requests that only read, 2 for the match status and 8 health checks. The script of the earlier runs has the same requests.
+
+**What the three runs do not show:**
+
+- **They are not a guarantee.** Three tests of 3 minutes, each from one Mac on one network, cannot promise the 1-second rule under all conditions. The first run did not meet it.
+- **They do not show which network is faster.** The third run had a lower median than the second, but a higher average and a slower slowest delivery.
+- **The cause of the slow deliveries is not proven.** In the third run 5 live deliveries, on 4 balls, took longer than half a second. Each of these balls was that slow for only 1 or 2 of the 50 viewers. That points to single connections and not to the server.
+- The times assume that the clocks of the Mac and the server agree, as in the runs before.
 
 ### Live link, 27 December 2026, Ask the match
 
@@ -490,7 +527,7 @@ Checks of the deployment of commit `ddf408fb9fe90168633f7c4b10dc90b1e940d01d` at
 - **They say nothing about the AI.** Our code reads all of these questions without asking it. The result with the real AI stays 15 of 17, not passed, and this version has not been tested with the real AI.
 - **Four questions are a small check.** The other new wording, and the 33 questions that must be refused, were tested on one Mac only.
 - **"Yes" is not understood.** The project lead typed it after "Did you mean Eli Sharda?" and got a refusal. [Known limitations](#known-limitations)
-- Login, predictions, chat and the test with 50 viewers were not repeated on this version. Their code has not changed since they were last checked.
+- Login, predictions and chat were not repeated on this version. Their code has not changed since they were last checked. The test with 50 viewers was [repeated on it](#live-link-27-december-2026-50-viewers-third-run) later that day.
 
 ### Chat moderation with the real models, 23 December 2026
 
@@ -615,13 +652,13 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 26 Dec 2026 | Groq, `gpt-oss-120b` | Two requests for the sentences of the innings summary, without any match data. A person approved 13 and corrected 3 of these |
 | 26 Dec 2026 | Groq, chat moderation | Live Groq-assisted chat moderation testing in the live app, with a fan account for evaluators. 13 messages were tried: 12 were posted, and 1 abusive message was refused with a warning and not posted. These are messages and not requests to Groq: our word list can refuse a message without asking the AI, and one message can need more than one request |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
-| 27 Dec 2026 | Claude Code (Opus 5.6) | The second test with 50 viewers on the live link, approved by Mithran K M, and documentation |
+| 27 Dec 2026 | Claude Code (Opus 5.6) | The second and third tests with 50 viewers on the live link, each approved by Mithran K M, and documentation |
 | 27 Dec 2026 | Claude Code (Opus 5.6) | More ways to ask in Ask the match: code, tests, the list of 243 questions and documentation. Then the deployment and its live checks with scripts. Mithran K M approved the plan, the limits of the change and the deployment, and checked four questions by hand on the live link. The tests sent no request to Groq |
 | 27 Dec 2026 | ChatGPT (GPT-6) | Reviewed the second 50-viewer mobile-hotspot test results, assessed the one-second delivery claim, helped prepare documentation-update instructions, and advised not to rerun the already successful admin verification. No repository code was generated or changed by ChatGPT. |
 
 ## Known limitations
 
-- **The 1-second rule is not guaranteed on the live link.** In the first of two tests with 50 viewers [one live ball was late](#live-link-25-december-2026). In the second [every ball reached the connected viewers within 0.71 seconds](#live-link-27-december-2026-50-viewers). Both ran for 3 minutes, from one Mac.
+- **The 1-second rule is not guaranteed on the live link.** In the first of three tests with 50 viewers [one live ball was late](#live-link-25-december-2026). In the [second](#live-link-27-december-2026-50-viewers) and [third](#live-link-27-december-2026-50-viewers-third-run) every live ball reached the connected viewers within 0.71 and 0.77 seconds. Each ran for only 3 minutes, from one Mac on one network.
 - **The new look has had only a short check by hand on the live link,** and on one phone with one version of Chrome. [What that does not show](#live-link-26-december-2026-redesign)
 - **AI limits of the free plan:** Groq allows 100 requests a day for each model. Chat uses three models and stops when none of them can answer. For unclear questions our own limit is 90 a day, and after that they get a partial answer.
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
@@ -643,5 +680,5 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 
 ## What comes next
 
-1. Repeat the 50-viewer test on the live link for longer and from other networks.
+1. Repeat the 50-viewer test on the live link for longer, and with viewers on several networks at once.
 2. Only when that is stable: G1, two servers that share chat through Redis.
