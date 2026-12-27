@@ -30,7 +30,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 - **Live balls:** `wss://krikbuzz-live-app-production.up.railway.app/ws?matchId=demo`
 - **Predictions:** only one over is open. Read `predict` in `GET /api/matches` first.
-- **`simulate`** needs the admin login, see [Test logins](#test-logins). It allows one ball a second and 2,000 a day.
+- **`simulate`** needs the admin login, see [Test logins](#test-logins). `simulate` allows at most one manual ball per second and 2,000 manual balls per UTC day per server process. The daily counter resets when the server restarts. The match's latest ball, including automatically bowled balls, also counts towards the one-second restriction. After a 429, try again after a second, unless the daily limit is reached.
 - **Limits a test can reach from one address:** 5 wrong logins in 15 minutes for one email, 100 signups an hour, 300 WebSocket connections.
 - **Chat** allows one fan 60 messages a day. All visitors share Groq's free limits for our three chat models: 100 requests a day for each, and 10, 10 and 3 a minute. A message normally uses one request, and more when a model fails. When no model can answer, chat answers 503.
 
@@ -148,10 +148,11 @@ pg_dump "$DATABASE_URL" > backup.sql
 | Fan 1, for evaluators | `fan1@example.com` | `fan1@123` |
 | Fan 2, for evaluators | `fan2@example.com` | `fan2@123` |
 | Fan 3, for evaluators | `fan3@example.com` | `fan3@123` |
-| Admin | Not published here | `TO CONFIRM`: how it is sent to the evaluators |
+| Admin | Not published | Available to organisers on request through a verified private channel |
 
 - **Anyone can create a fan account** with "Log in", then "I am new here, create an account".
 - **Why the admin login is not here:** an admin can bowl balls early, so a public password would let anyone disturb the match for everybody.
+- **How the roles are enforced:** the server answers `POST /api/matches/demo/simulate` with 401 without a login, and with 403 for a fan. Signup always creates a fan, even if the request contains `role: admin`. The code and an automatic test show this for signup. It was not tried on the live link.
 - **On your own computer** the admin is whatever you put in `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 ## The demo match
