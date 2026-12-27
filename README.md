@@ -2,9 +2,11 @@
 
 A live cricket match centre: every ball within moments, over predictions, fan chat, AI commentary and questions about the match.
 
-**Live on Railway since 25 December 2026.** The live app runs commit `010627a` of 26 December, with the new look of the page, [Scoreboard End](DESIGN.md#the-page-scoreboard-end). It includes the [innings summary](#innings-summary) and two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). On the live link the summary was checked with a script and the two bonus features by hand, all in Chrome on one computer and before the new look.
+**Live on Railway since 25 December 2026.** The live app runs commit `ddf408f` of 27 December, with the new look of the page, [Scoreboard End](DESIGN.md#the-page-scoreboard-end), and [more ways to ask](#ask-the-match-27-december-2026) in Ask the match. It includes the [innings summary](#innings-summary) and two bonus features, [voice input](#voice-input) for Ask the match and the [offline scorecard](#offline-scorecard). On the live link the summary was checked with a script and the two bonus features by hand, all in Chrome on one computer and before the new look.
 
 **The new look was checked on the live link twice on 26 December.** First by a script without a login: the page, the health checks, the live balls, three window sizes and the five tabs. Then by hand by the project lead: a fan login, a prediction, a chat message, one question, and the chat box above the keyboard of a phone held sideways. [Results and limits](#live-link-26-december-2026-redesign)
+
+**The version of 27 December was checked there too:** the deployment by scripts, and four questions to Ask the match by hand. None of the four needed the AI. [Results and limits](#live-link-27-december-2026-ask-the-match)
 
 | | |
 |---|---|
@@ -36,7 +38,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 ## Feature status
 
-"Built" means that it works and is tested on one computer. On the live link, manual checks before the new look confirmed that three fan accounts could sign up and log in, the scoreboard and ball feed updated live, predictions could be submitted and points appeared on the leaderboard, fan chat worked, and Ask the Match returned a top-scorer answer. The admin login was also checked manually. Voice input and the offline scorecard were separately checked manually on 26 December. Reconnection and the login limit were checked separately. **The G2 production checks were more limited:** a script using headless Chrome inspected two real innings summaries. Signup, predictions, chat and Ask the Match were not part of those G2 checks. **After the new look was deployed,** the project lead checked a fan login, sending a prediction, a chat message and one question again, [by hand on the live link](#live-link-26-december-2026-redesign). On 27 December the project lead also checked the admin side there: the admin login and one `simulate` request both answered 200, and one ball was bowled.
+"Built" means that it works and is tested on one computer. On the live link, manual checks before the new look confirmed that three fan accounts could sign up and log in, the scoreboard and ball feed updated live, predictions could be submitted and points appeared on the leaderboard, fan chat worked, and Ask the Match returned a top-scorer answer. The admin login was also checked manually. Voice input and the offline scorecard were separately checked manually on 26 December. Reconnection and the login limit were checked separately. **The G2 production checks were more limited:** a script using headless Chrome inspected two real innings summaries. Signup, predictions, chat and Ask the Match were not part of those G2 checks. **After the new look was deployed,** the project lead checked a fan login, sending a prediction, a chat message and one question again, [by hand on the live link](#live-link-26-december-2026-redesign). On 27 December the project lead also checked the admin side there: the admin login and one `simulate` request both answered 200, and one ball was bowled. After the deployment that day, the project lead checked four questions to Ask the match, [by hand on the live link](#live-link-27-december-2026-ask-the-match).
 
 | Assignment requirement | Status | Good to know |
 |---|---|---|
@@ -46,7 +48,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M4** Predictions, locking, points, live leaderboard | Built | |
 | **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | All visitors share Groq's free limits: 100 requests a day for each of three models |
 | **M6a** A line of AI commentary for every ball | **Implemented with limitations** | Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
-| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, last on [27 December](#ask-the-match-27-december-2026), and tested with a fake AI. Only one real question has followed, which is not a new test |
+| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, last on [27 December](#ask-the-match-27-december-2026), and tested with a fake AI. Only one question to the real AI has followed, which is not a new test. [Four questions by hand on the live link](#live-link-27-december-2026-ask-the-match) got the right answer, all without the AI |
 | **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,920 pixels wide. Writing on a phone held sideways was tried on one Android phone with Chrome 159: [Ask and Chat on a test page](#redesign-26-december-2026), and [Chat also on the live link](#live-link-26-december-2026-redesign). Not tested in Safari, Firefox, on an iPhone or in other Android browsers, or with a screen reader |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary with 3 highlights (good to have) | **Built and live**, completed and deployed on 26 December | Three highlights with figures from the stored balls, labelled "AI" or "Template". At the end of a match they stay in a panel for 9 seconds. The sentences were written ahead by an AI and reviewed by a person, who corrected 3 of the 13. **No AI is asked when an innings ends.** Checked on the live link in Chrome on one computer only. [Innings summary](#innings-summary) |
@@ -292,7 +294,7 @@ The 134 tests cover, among others: two servers on one database, killing the serv
 
 ### Ask the match, 27 December 2026
 
-**Ask the match understands more ways to ask, and handles misspelled names and double questions more safely.** All of this was tested on one Mac. When this was written, the live link still had the version before it. The calculation of the figures and the instructions to the AI did not change.
+**Ask the match understands more ways to ask, and handles misspelled names and double questions more safely.** The results in this section are from one Mac, before the change was deployed. The checks on the live link are [further down](#live-link-27-december-2026-ask-the-match). The calculation of the figures and the instructions to the AI did not change.
 
 | Check | Result |
 |---|---|
@@ -422,7 +424,7 @@ Checks of the deployment of the new look at 22:09 IST: commit `010627a622abd4274
 **What these checks do not show:**
 
 - **One question is not a test of Ask the match.** Our code understands this one without asking the AI, so it says nothing about the AI. The result with the real AI stays 15 of 17, not passed.
-- **One normal message is not a test of the AI check.** An abusive message was not tried on this version. It was refused in the live app before the new look, and the server has not changed since.
+- **One normal message is not a test of the AI check.** An abusive message was not tried on this version. It was refused in the live app before the new look, and the code for chat has not changed since.
 - **It was one phone and one version of Chrome.** Safari, Firefox, iPhones, other Android browsers, the installed app and screen readers have not been tested.
 - Signup, the admin login, the points of a prediction, voice input, the offline scorecard and the figures of the innings summary were not part of these checks.
 - **These checks do not prove the 1-second rule.** One viewer says nothing about 50.
@@ -455,6 +457,40 @@ Checks of the deployment of the new look at 22:09 IST: commit `010627a622abd4274
 - **All viewers were on one Mac and one network.** Longer times, other networks and more than 50 viewers have not been tested on the live link.
 - **It assumes that both clocks agree.** The clock of the Mac was checked against a time server. The clock of the server could not be checked.
 - The script of the two runs is not in the repository.
+
+### Live link, 27 December 2026, Ask the match
+
+Checks of the deployment of commit `ddf408fb9fe90168633f7c4b10dc90b1e940d01d` at 13:08 IST, Railway deployment `0ff37e17-7627-41b3-802d-2658e1e2ed93`. The only app code that changed is the part of Ask the match that reads a question. **These are checks of the live app. They are separate from [the automatic tests](#ask-the-match-27-december-2026), which ran on one Mac before it.**
+
+**With scripts,** which only read data and did not log in:
+
+| Check | Result |
+|---|---|
+| Railway | Reported success 55 seconds after the request, for this commit |
+| Health check, asked 65 times before, during and after the switch | Always `{"status":"ok"}` |
+| Page, scripts, styles, font, manifest, icons and service worker | All answered, and identical to the build of the version before, because the page did not change |
+| One viewer from before the deployment until after it | 57 balls in about 2.3 minutes, none missing or repeated. The restart cut it off once, and it was connected again after about 1 second |
+| Live balls to another viewer | 12 in 30 seconds, none missing or repeated, the slowest after 0.3 seconds |
+| Reconnecting after 15 seconds | All 6 missed balls within 0.5 seconds of connecting |
+| Server log until 13:15 IST | No errors after the start |
+
+**By hand by the project lead,** on the same version, between 13:10 and 13:14 IST:
+
+| Question, as it was typed | Answer | Result |
+|---|---|---|
+| "how many wickets are down" | 2 in Coastal Kings' innings | Right |
+| "how is arjun vail doing" | Arjun Vale: 38 off 23 balls, 2 fours, 3 sixes, bowled by Noah Pillai | Right, and the name was corrected |
+| "ely sharda wickets" | "Did you mean Eli Sharda?" | As intended |
+| "what is the core? who is batting" | "Please ask one thing at a time." | As intended. "core" was a typing mistake for "score" |
+
+**The figures were compared with the stored balls.** A separate script calculated them from the public ball data of that match, without the code that writes the answers. The figures of the first two answers were the same. So were those of two more questions from the same check: "what is the score" (Coastal Kings 148/3, Highland Hawks 40/2 after 3.2 overs) and "Eli Sharda wickets" (0).
+
+**What these checks do not show:**
+
+- **They say nothing about the AI.** Our code reads all of these questions without asking it. The result with the real AI stays 15 of 17, not passed, and this version has not been tested with the real AI.
+- **Four questions are a small check.** The other new wording, and the 33 questions that must be refused, were tested on one Mac only.
+- **"Yes" is not understood.** The project lead typed it after "Did you mean Eli Sharda?" and got a refusal. [Known limitations](#known-limitations)
+- Login, predictions, chat and the test with 50 viewers were not repeated on this version. Their code has not changed since they were last checked.
 
 ### Chat moderation with the real models, 23 December 2026
 
@@ -580,7 +616,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 26 Dec 2026 | Groq, chat moderation | Live Groq-assisted chat moderation testing in the live app, with a fan account for evaluators. 13 messages were tried: 12 were posted, and 1 abusive message was refused with a warning and not posted. These are messages and not requests to Groq: our word list can refuse a message without asking the AI, and one message can need more than one request |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 | 27 Dec 2026 | Claude Code (Opus 5.6) | The second test with 50 viewers on the live link, approved by Mithran K M, and documentation |
-| 27 Dec 2026 | Claude Code (Opus 5.6) | More ways to ask in Ask the match: code, tests, the list of 243 questions and documentation. Mithran K M approved the plan and the limits of the change. No request went to Groq |
+| 27 Dec 2026 | Claude Code (Opus 5.6) | More ways to ask in Ask the match: code, tests, the list of 243 questions and documentation. Then the deployment and its live checks with scripts. Mithran K M approved the plan, the limits of the change and the deployment, and checked four questions by hand on the live link. The tests sent no request to Groq |
 | 27 Dec 2026 | ChatGPT (GPT-6) | Reviewed the second 50-viewer mobile-hotspot test results, assessed the one-second delivery claim, helped prepare documentation-update instructions, and advised not to rerun the already successful admin verification. No repository code was generated or changed by ChatGPT. |
 
 ## Known limitations
@@ -589,7 +625,8 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **The new look has had only a short check by hand on the live link,** and on one phone with one version of Chrome. [What that does not show](#live-link-26-december-2026-redesign)
 - **AI limits of the free plan:** Groq allows 100 requests a day for each model. Chat uses three models and stops when none of them can answer. For unclear questions our own limit is 90 a day, and after that they get a partial answer.
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
-- **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
+- **Ask the match is strict.** It refuses fair questions in unusual words or with a typing mistake in an ordinary word, such as "teh", and understands English only.
+- **"Did you mean ...?" cannot be answered with "yes".** Every question is read on its own, so "yes" is refused. Ask the whole question again with the suggested name, such as "Eli Sharda wickets".
 - **Ask the match can still answer only one of two questions.** It notices two questions when both start with a question word, such as "what" or "who". "Score? Who is the top scorer?" gets only the top scorer.
 - **Ask the match can correct a name wrongly.** "Eli Sharma" is answered as Eli Sharda, and an ordinary word can be taken for a surname: "Ravi long" is read as Ravi Lang. The answer shows the full name, so the reader can notice it.
 - **A finished scorecard can be read for only about 2.3 seconds,** until the next match starts. The innings summary keeps the result and three highlights on the screen for 9 seconds. Older matches have no screen.

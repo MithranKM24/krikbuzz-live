@@ -47,6 +47,9 @@ is the same as for the plain question.
 
 The price: "Eli Sharma" is answered as Eli Sharda, and "Ravi long" is read as Ravi Lang. The answer always shows the full name.
 
+**"Did you mean ...?" cannot be answered with "yes".** Nothing is remembered from one question to the next, so "yes" is refused like any other word that
+is not a question about the match. The whole question has to be asked again with the suggested name.
+
 **Several questions in one.** Parts that start with a question word are read one by one. If all have the same meaning, or if there are two and each
 asks how one player is doing, one answer covers them. Otherwise the app says "Please ask one thing at a time." **Not noticed:** parts without a
 question word. "Score? Who is the top scorer?" gets only the top scorer.
@@ -137,7 +140,8 @@ One run with `gpt-oss-120b`: 17 requests, no second tries. The pass marks were f
 Seventeen questions show that a problem exists, not how often it happens.
 
 **On 27 December** our code learned more ways to ask. The instructions to the AI did not change, and it was tested with a fake AI only.
-[README.md](README.md#ask-the-match-27-december-2026) has the results of 243 questions before and after.
+[README.md](README.md#ask-the-match-27-december-2026) has the results of 243 questions before and after. The change has been on the live link since
+that day. Four questions asked there by hand got the right answer, all without the AI, so they are not a test of it. [Live checks](README.md#live-link-27-december-2026-ask-the-match)
 
 ## Who a visitor is
 
@@ -172,8 +176,9 @@ simulator's own rules, which gives the same balls the server saved. A test compa
 
 ## The page: Scoreboard End
 
-**Live since 26 December 2026** at <https://krikbuzz-live-app-production.up.railway.app>, with commit `010627a`. [README.md](README.md#live-link-26-december-2026-redesign) says what was
-checked there and what was not. Nothing changed for it in the server, the API, the rules of the match or the database.
+**Live since 26 December 2026** at <https://krikbuzz-live-app-production.up.railway.app>, first with commit `010627a`. The live app now runs
+`ddf408f`, which did not change the page. [README.md](README.md#live-link-26-december-2026-redesign) says what was checked there and what was not.
+Nothing changed for the new look in the server, the API, the rules of the match or the database.
 
 The board at the top belongs to the team that is batting, blue for the Coastal Kings and russet for the Highland Hawks. What people read
 stands on a plain background below it.

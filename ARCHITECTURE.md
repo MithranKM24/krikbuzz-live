@@ -2,7 +2,7 @@
 
 Krikbuzz Live is one Node.js process and one PostgreSQL database. The process serves the web page and the API, plays the match, and sends every ball to every viewer.
 
-- **What this describes:** the implementation on 26 December 2026. The live app runs commit `010627a` of 26 December, which has everything described here as built. [DESIGN.md](DESIGN.md#the-page-scoreboard-end) describes the look of its page, Scoreboard End.
+- **What this describes:** the implementation on 27 December 2026. The live app runs commit `ddf408f` of 27 December, which has everything described here as built. [DESIGN.md](DESIGN.md#the-page-scoreboard-end) describes the look of its page, Scoreboard End.
 - **Deployed on Railway since 25 December 2026**, see [section 15](#15-deployment-and-configuration). Results were measured on one Mac unless they say "live link".
 - [README.md](README.md) has setup, the API reference and test results. [DESIGN.md](DESIGN.md) has the full list of questions that Ask the match supports.
 
@@ -448,7 +448,7 @@ flowchart TD
 
 - **How it avoids invented figures.** Every number comes from `shared/scorecard.ts` and the balls in the database. The AI's reply is thrown away unless it equals a meaning our code offered.
 - **How it avoids answering another question.** Every word must be known, and every name, number and over must end up in the meaning. One unknown word means a refusal. So "Who scored most for India against Australia?" cannot turn into "Who is the top scorer?"
-- **One exception: a misspelled name.** It is corrected only when the other half of the full name is right and the wrong half is close, as in "Arjun Vail". Otherwise the app refuses or asks "Did you mean ...?". [DESIGN.md](DESIGN.md#ask-the-match) has the exact rule.
+- **One exception: a misspelled name.** It is corrected only when the other half of the full name is right and the wrong half is close, as in "Arjun Vail". Otherwise the app refuses or asks "Did you mean ...?". A "yes" to that is not understood, because nothing is remembered from one question to the next. [DESIGN.md](DESIGN.md#ask-the-match) has the exact rule.
 - **Several questions in one** get an answer only if one answer covers them all. This works when each part starts with a question word, so "Score? Who is the top scorer?" still gets only the top scorer.
 - **All data comes from one database read**, so the figures in an answer always belong together.
 
@@ -475,6 +475,8 @@ flowchart TD
 **Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** One later question to the real AI, "How are the Hawks doing?" on 25 December, got the right meaning. That is not a second test. Seventeen questions are also too few to say how often it goes wrong.
 
 **More ways to ask, 27 December.** Our code understands 106 of 110 supported questions instead of 90, and 31 of 33 misspelled or shortened names instead of 2. All 33 questions without an answer in the data are still refused. The list was written by hand by the tool that also wrote the change, and no real AI was asked, so this does not change the result above. [README.md](README.md#ask-the-match-27-december-2026) has the details.
+
+**On the live link since 27 December, 13:08 IST.** The project lead asked four questions there by hand and got the right answer to each: two with figures, one "Did you mean ...?" and one "Please ask one thing at a time." The figures were the same as in the public ball data. Our code reads these four without the AI, so they say nothing about it. [All live checks](README.md#live-link-27-december-2026-ask-the-match)
 
 **Voice input** is only another way to fill the question box, in `web/src/Ask.tsx`. The server and the API did not change for it. It has been on the live link since 26 December, and was checked there by hand in Chrome on one computer.
 
@@ -682,7 +684,7 @@ The page can be installed as an app and opens without a connection. This has bee
 
 ## 15. Deployment and configuration
 
-**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard, and a third on the same day added the innings summary, with commit `a213283`. A fourth, at 22:09 IST on 26 December, brought the new look of the page and is the one that is live: commit `010627a622abd42740eced7b5442bd8af53a16d8`, Railway deployment `841438aa-5c74-4586-990e-0792e5cf58f3`, at <https://krikbuzz-live-app-production.up.railway.app>. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
+**First deployed on 25 December 2026, in Singapore.** A second deployment on 26 December added voice input and the offline scorecard, and a third on the same day added the innings summary, with commit `a213283`. A fourth, at 22:09 IST on 26 December, brought the new look of the page, with commit `010627a`. A fifth, at 13:08 IST on 27 December, changed how Ask the match reads questions and is the one that is live: commit `ddf408fb9fe90168633f7c4b10dc90b1e940d01d`, Railway deployment `0ff37e17-7627-41b3-802d-2658e1e2ed93`, at <https://krikbuzz-live-app-production.up.railway.app>. The settings are in Railway, so the repository has no deployment file. Automatic deployments are off, so a push to GitHub does not change the live app.
 
 ```mermaid
 flowchart LR
@@ -723,9 +725,9 @@ flowchart LR
 - **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so the live database uses 128 MB too. That is a target and not a hard limit.
 - **Live link:** on its first evening the volume held about 120 MB of 500 MB.
 
-**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and three deployments during which one viewer lost no ball. In Chrome on one computer, before the new look: voice input and the offline scorecard by hand, and the innings summary with a script. [The new look](README.md#live-link-26-december-2026-redesign): with a script and without a login at three window sizes, and by hand a fan login, a prediction, a chat message, one question, and the chat box above the keyboard of one Android phone held sideways. Every ball to 50 viewers within one second: [met in the second of two tests of 3 minutes](README.md#live-link-27-december-2026-50-viewers), not in the first. **Still open:** the same for longer and from other networks, and a visitor who sends a false `X-Real-IP`.
+**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and four deployments during which one viewer lost no ball. In Chrome on one computer, before the new look: voice input and the offline scorecard by hand, and the innings summary with a script. [The new look](README.md#live-link-26-december-2026-redesign): with a script and without a login at three window sizes, and by hand a fan login, a prediction, a chat message, one question, and the chat box above the keyboard of one Android phone held sideways. [Ask the match of 27 December](README.md#live-link-27-december-2026-ask-the-match): four questions by hand, none of which needs the AI. Every ball to 50 viewers within one second: [met in the second of two tests of 3 minutes](README.md#live-link-27-december-2026-50-viewers), not in the first. **Still open:** the same for longer and from other networks, and a visitor who sends a false `X-Real-IP`.
 
-**What a restart does to a viewer.** In the third deployment the server closed the connection, and the viewer reconnected by itself. It was without a ball for 3.8 seconds, and got the one it had missed 1.4 seconds after it was bowled. That is the recovery after a restart and not the normal delivery time. The other 117 balls took 0.51 seconds at most. In the fourth deployment it was connected again after about 1 second, was without a ball for 2.8 seconds at most, and none of its 63 balls took longer than 0.6 seconds. One viewer says nothing about 50.
+**What a restart does to a viewer.** In the third deployment the server closed the connection, and the viewer reconnected by itself. It was without a ball for 3.8 seconds, and got the one it had missed 1.4 seconds after it was bowled. That is the recovery after a restart and not the normal delivery time. The other 117 balls took 0.51 seconds at most. In the fourth deployment it was connected again after about 1 second, was without a ball for 2.8 seconds at most, and none of its 63 balls took longer than 0.6 seconds. In the fifth it was also back after about 1 second, was without a ball for 2.7 seconds at most, and none of its 57 balls took longer than 0.3 seconds. One viewer says nothing about 50.
 
 ## 16. Trade-offs and known limits
 
@@ -749,7 +751,7 @@ flowchart LR
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
 - Tested in Chrome on a computer. Writing in Ask and Chat was also tried on one Android phone with Chrome 159: both with a made-up server, and Chat also on the live link. No Safari, Firefox, iPhone, other Android browser or screen reader.
 - **The innings summary repeats its wording** and is not written new for each innings. [Section 13](#innings-summary) has its limits.
-- **Ask the match can answer only one of two questions, or correct a name wrongly.** [README.md](README.md#known-limitations) has examples.
+- **Ask the match can answer only one of two questions, or correct a name wrongly.** It does not understand "yes" after "Did you mean ...?". [README.md](README.md#known-limitations) has examples.
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
