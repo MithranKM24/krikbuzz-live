@@ -46,7 +46,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 | **M4** Predictions, locking, points, live leaderboard | Built | |
 | **M5** Live chat, 5 messages in 10 seconds, AI moderation with 422 | Built | All visitors share Groq's free limits: 100 requests a day for each of three models |
 | **M6a** A line of AI commentary for every ball | **Implemented with limitations** | Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
-| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, and tested with a fake AI. Only one real question has followed, which is not a new test |
+| **M6b** Ask the match | Built | Real-AI test: 15 of 17, not passed. Changed since then, last on [27 December](#ask-the-match-27-december-2026), and tested with a fake AI. Only one real question has followed, which is not a new test |
 | **M7** Mobile layout, loading, empty and error states, keyboard and screen-reader basics | Built | Tested in Chrome from 320 to 1,920 pixels wide. Writing on a phone held sideways was tried on one Android phone with Chrome 159: [Ask and Chat on a test page](#redesign-26-december-2026), and [Chat also on the live link](#live-link-26-december-2026-redesign). Not tested in Safari, Firefox, on an iPhone or in other Android browsers, or with a screen reader |
 | **G1** Two servers with Redis (good to have) | Not built | Two servers already share balls through PostgreSQL. Chat does not reach the other server |
 | **G2** AI innings summary with 3 highlights (good to have) | **Built and live**, completed and deployed on 26 December | Three highlights with figures from the stored balls, labelled "AI" or "Template". At the end of a match they stay in a panel for 9 seconds. The sentences were written ahead by an AI and reviewed by a person, who corrected 3 of the 13. **No AI is asked when an innings ends.** Checked on the live link in Chrome on one computer only. [Innings summary](#innings-summary) |
@@ -252,7 +252,7 @@ npm run check:release   # is the commentary complete, and saved from the AI? Nee
 
 ### Latest results, 26 December 2026
 
-On one Mac, with Node 24.20 and PostgreSQL 17.11. The automatic checks ran after the innings summary was added, and the two checks by hand before it.
+On one Mac, with Node 24.20 and PostgreSQL 17.11. The automatic checks ran after the innings summary was added, and the two checks by hand before it. Newer results are below: [the redesign](#redesign-26-december-2026) and [Ask the match](#ask-the-match-27-december-2026).
 
 | Check | Result |
 |---|---|
@@ -289,6 +289,33 @@ The 134 tests cover, among others: two servers on one database, killing the serv
 **Tried by hand on one Android phone, with Chrome 159, held sideways (873 × 393 pixels) and with its normal full-width keyboard.** A tap on the box in Ask or Chat opens a small writing view in full screen. The box and its button stayed visible and usable above the keyboard. All 7 taps on "Ask" and "Send" were sent the first time, and afterwards the page was where it had been before. The phone used the real pages of the app with a made-up server, so this checked writing and sending, and not the answers or the AI check of the chat. The chat box was later checked [on the live link](#live-link-26-december-2026-redesign) too.
 
 **Not tested:** Safari, Firefox, iPhones, other Android browsers, the installed app and screen readers. Only one phone and one version of Chrome were used. When full screen opens, Chrome shows a notice for about 4 seconds, and on phones with a lower screen it can cover part of the box for that time.
+
+### Ask the match, 27 December 2026
+
+**Ask the match understands more ways to ask, and handles misspelled names and double questions more safely.** All of this was tested on one Mac. When this was written, the live link still had the version before it. The calculation of the figures and the instructions to the AI did not change.
+
+| Check | Result |
+|---|---|
+| All automatic tests, in three groups at the same time, each with its own database | **143 passed, 0 failed, 0 skipped.** 8 are new, and the 135 from before are unchanged |
+| `npm run typecheck`, `npm run build` | Passed |
+| `npm run test:browser` | One complete run, passed |
+
+**243 questions, before and after the change.** Claude Code wrote this list by hand, and also wrote the change. So it is not a sample of what visitors ask, and real questions could do worse. "Understood" means that our code found one meaning, or several for the AI to choose from. No AI was asked.
+
+| Questions | Number | Understood before | Understood now |
+|---|---|---|---|
+| About the match and its players | 110 | 90 | **106** |
+| Misspelled or shortened names of players and teams | 33 | 2 | **31** |
+| Unclear, such as "Any update?" | 24 | 11 | 16 |
+| Two requests in one | 11 | 2 | 2 |
+| About the match, but most of them are not supported yet | 32 | 4 | 4 |
+| Not in the data, so they must be refused | 33 | 0 | **0, all 33 refused** |
+
+- **Misspelled names:** "Arjun Vail" is read as Arjun Vale, because "Arjun" is right and "Vail" is close. Two of the 33 are too uncertain, and the app asks back: "Ely Sharda" (one wrong letter in a name of three) gets "Did you mean Eli Sharda?", and "Zane Ayer" (another first letter) gets "Did you mean Zane Iyer?".
+- **Several questions in one:** "How many runs did the Kings make? Is Vale out?" used to be answered with Vale's runs. Now the app says "Please ask one thing at a time." If one answer covers every part, it gives that answer: "How is Vale doing? How is Pike doing?" shows both players. [Some double questions still slip through](#known-limitations).
+- **The result with the real AI stays 15 of 17, not passed.** This change was tested with a fake AI only.
+
+The list of 243 questions is not in the repository. Its 33 questions that must be refused, and examples of the new wording, are in `tests/ask.test.ts`.
 
 ### Load test
 
@@ -505,7 +532,7 @@ When one does not exist, the next one takes its place, so the same balls always 
 - **The browser turns speech into text, and may send your voice to an outside speech service.** Chrome normally does. The page says this beside the button. Our app does not receive, record or store audio.
 - **It listens for English, one phrase each time you press "Speak".** You have to allow the microphone.
 - **Tried with a real microphone in Chrome on one computer only.** Safari, Firefox, Edge and phones have not been tested. Without speech recognition there is no button, and typing works as before.
-- **A misheard player name can be refused,** because Ask the match must know every word.
+- **A misheard player name can be refused or asked back.** Ask the match corrects it only when the other half of the full name is right.
 
 ## Project Ownership and Development Contribution
 
@@ -553,6 +580,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 | 26 Dec 2026 | Groq, chat moderation | Live Groq-assisted chat moderation testing in the live app, with a fan account for evaluators. 13 messages were tried: 12 were posted, and 1 abusive message was refused with a warning and not posted. These are messages and not requests to Groq: our word list can refuse a message without asking the AI, and one message can need more than one request |
 | 26 Dec 2026 | ChatGPT (GPT-6) | Documentation review, deployment verification planning, engineering review and submission preparation. As before, it did not directly change repository files, or run the project's tests, commits or deployments |
 | 27 Dec 2026 | Claude Code (Opus 5.6) | The second test with 50 viewers on the live link, approved by Mithran K M, and documentation |
+| 27 Dec 2026 | Claude Code (Opus 5.6) | More ways to ask in Ask the match: code, tests, the list of 243 questions and documentation. Mithran K M approved the plan and the limits of the change. No request went to Groq |
 | 27 Dec 2026 | ChatGPT (GPT-6) | Reviewed the second 50-viewer mobile-hotspot test results, assessed the one-second delivery claim, helped prepare documentation-update instructions, and advised not to rerun the already successful admin verification. No repository code was generated or changed by ChatGPT. |
 
 ## Known limitations
@@ -562,6 +590,8 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **AI limits of the free plan:** Groq allows 100 requests a day for each model. Chat uses three models and stops when none of them can answer. For unclear questions our own limit is 90 a day, and after that they get a partial answer.
 - **Commentary repeats:** 41% of balls use a sentence that was already used in the same match, measured in 1,500 simulated matches.
 - **Ask the match is strict.** It refuses fair questions in unusual words, and understands English only.
+- **Ask the match can still answer only one of two questions.** It notices two questions when both start with a question word, such as "what" or "who". "Score? Who is the top scorer?" gets only the top scorer.
+- **Ask the match can correct a name wrongly.** "Eli Sharma" is answered as Eli Sharda, and an ordinary word can be taken for a surname: "Ravi long" is read as Ravi Lang. The answer shows the full name, so the reader can notice it.
 - **A finished scorecard can be read for only about 2.3 seconds,** until the next match starts. The innings summary keeps the result and three highlights on the screen for 9 seconds. Older matches have no screen.
 - **The innings summary has few sentences,** and only one for four of its six highlights. Equal players or overs, and highlights without an approved sentence, get plain text and the label "Template". It is [tested in Chrome on one computer only](#innings-summary).
 - **Signup is limited to 100 attempts an hour from one visitor address,** and refused attempts count too. This is not a limit for each person: visitors who share a public address share the 100. The count is in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many.

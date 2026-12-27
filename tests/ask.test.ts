@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { bowl, newMatch, TEAMS, type Ball, type Result } from '../shared/cricket.ts';
 import { app } from '../server/src/app.ts';
 import { applySchema, db, feedDb } from '../server/src/db.ts';
@@ -558,4 +559,192 @@ test('people who share an address can all ask, and it changes nothing about who 
   assert.equal((await fetch(`${origin}/api/matches`)).status, 200);
   assert.equal((await post(`${origin}/api/matches/demo/chat`, { text: 'hi' })).status, 401);
   assert.equal((await post(`${origin}/api/matches/demo/simulate`, {}, people[0])).status, 403);
+});
+
+test('the 17 questions of the real AI test: what our code offers the AI for each, and nothing for the four without an answer', () => {
+  const both = (more: object = {}, bat: object = more, bowl: object = more) => [{ type: 'top', what: 'runs', ...bat }, { type: 'top', what: 'figures', ...bowl }];
+  const standing = (bat: object = {}, bowl: object = {}) => [{ type: 'score', ...bat }, { type: 'summary', ...bat }, ...both({}, bat, bowl)];
+  const [kings, hawks] = [{ innings: 1 }, { innings: 2 }];
+  const offered: unknown[][] = [
+    standing(hawks, kings), standing(), standing(), standing(kings, hawks), standing(), standing(hawks, kings), standing(hawks).slice(0, 3), standing(),
+    both(), both({}, kings, hawks), both(), both({ limit: 3 }), both({ overs: 'last 5', innings: 'now' }),
+  ];
+  assert.equal(REAL_REPLIES.length, 17);
+  for (const [i, [q, reply]] of REAL_REPLIES.entries()) {
+    const got = meanings(q);
+    if (i >= offered.length) assert.match(got as string, /^I can't answer that/, q);
+    else {
+      assert.deepEqual(got, offered[i], q);
+      assert.ok((got as unknown[]).some((r) => isDeepStrictEqual(r, reply)), `${q}: the real reply is one of them`);
+    }
+  }
+});
+
+/** A question in other words, and the plain question that must have exactly the same meaning. */
+const OTHER_WORDS: [string, string][] = [
+  ['How many runs do the Hawks need to win?', 'How many runs do the Hawks need?'],
+  ['How many runs are needed to win the match?', 'How many runs are needed?'],
+  ['Runs to win?', 'Runs needed?'],
+  ['Score update', 'Score'],
+  ['Who is on top?', 'Who is ahead?'],
+  ['Which team is on top right now?', 'Which team is ahead right now?'],
+  ['How many runs came in the last over?', 'How many runs in the last over?'],
+  ['How many runs came off the last over?', 'How many runs in the last over?'],
+  ['How many runs came from the last 3 overs?', 'How many runs in the last 3 overs?'],
+  ['Runs off over 5', 'Runs in over 5'],
+  ['What happened off the last ball?', 'What happened on the last ball?'],
+  ['Score at the end of over 10', 'Score after over 10'],
+  ['What was the score at the end of the 10th over?', 'What was the score after 10 overs?'],
+  ['How many wickets are down?', 'How many wickets have fallen?'],
+  ['How many wickets have gone down for the Kings?', 'How many wickets have the Kings lost?'],
+  ['How many batters are out?', 'How many wickets have fallen?'],
+  ['How many batters are out for the Hawks?', 'How many wickets have the Hawks lost?'],
+  ['List of wickets', 'Dismissals'],
+  ['Who got out last?', 'Last wicket?'],
+  ['Quick recap', 'Recap'],
+  ['Short summary of the first innings', 'Summary of the first innings'],
+  ['How long is the current partnership?', 'Current partnership?'],
+  ["What is Sharda's economy rate?", 'Sharda economy'],
+  ['How many balls did Vale face?', 'How many balls has Vale faced?'],
+  ['How many dot balls did Pike face?', 'How many dot balls has Pike faced?'],
+  ['Any update?', 'How is the match going?'],
+  ['Give me an update', 'How is the match going?'],
+  ['Update me on the match', 'How is the match going?'],
+  ['How are things going?', 'How is it going?'],
+  ['How is it looking for the Hawks?', 'How is it going for the Hawks?'],
+  ['Who is playing well?', 'Who is doing well?'],
+  ['Who is the star player?', 'Who is the best player?'],
+  // Teams and initials.
+  ['Coastal King score', 'Coastal Kings score'],
+  ['Costal Kings score', 'Coastal Kings score'],
+  ['Top scorer against the Costal Kings', 'Top scorer against the Coastal Kings'],
+  ['The King score', 'Kings score'],
+  ['Kingz score', 'Kings score'],
+  ['Coastals score', 'Kings score'],
+  ['Highland Hawk score', 'Highland Hawks score'],
+  ['Hawkes score', 'Hawks score'],
+  ['HH run rate', 'Hawks run rate'],
+  ['E. Sharda wickets', 'Eli Sharda wickets'],
+  ['K Stone runs', 'Kabir Stone runs'],
+];
+
+test('the same question in other words has exactly the same meaning', () => {
+  for (const [q, plain] of OTHER_WORDS) {
+    assert.notEqual(typeof meanings(plain), 'string', plain);
+    assert.deepEqual(meanings(q), meanings(plain), q);
+  }
+  // Checked by hand, so that both cannot be wrong together.
+  assert.equal(say('How many wickets are down?', MATCH), "Wickets in Coastal Kings' innings so far: 1.");
+  assert.equal(say('Score at the end of over 1', MATCH), 'Coastal Kings were 14/1 after 1 over.');
+  assert.equal(say('How many runs came off the first over?', MATCH), "Runs in over 1 of Coastal Kings' innings, extras included: 14.");
+  assert.match(say('How many runs do the Hawks need to win?', play(...over('1'), ...allOut)), /Highland Hawks need 7 to win\.$/);
+  assert.match(say('Who got out last?', MATCH), /^The last wicket in Coastal Kings' innings: Rohan Pike, bowled/);
+});
+
+test('no unknown condition can be dropped from the new ways to ask, wherever it stands', () => {
+  const names = ['Arjun Vail runs', 'How is Kabeer Stone doing?'];
+  for (const q of [...OTHER_WORDS.map(([q]) => q), ...names]) {
+    const words = q.split(' ');
+    for (const extra of ['Kohli', 'Australia', 'powerplay', '2011', '50', 'zxq', 'without', 'yesterday', 'என்']) {
+      for (let i = 0; i <= words.length; i++) {
+        const asked = words.toSpliced(i, 0, extra).join(' ');
+        assert.equal(typeof meanings(asked), 'string', asked);
+      }
+    }
+  }
+});
+
+test('a misspelled name is corrected only next to a name that is right, and the answer says who was meant', async () => {
+  const typos: [string, string][] = [
+    ['Arjun Vail', 'Arjun Vale'], ['Arjn Vale', 'Arjun Vale'], ['Arjun Val', 'Arjun Vale'], ['Arujn Vale', 'Arjun Vale'], ['Kabeer Stone', 'Kabir Stone'], ['Kabir Ston', 'Kabir Stone'],
+    ['Kabri Stone', 'Kabir Stone'], ['Rohan Pyke', 'Rohan Pike'], ['Dev Marlo', 'Dev Marlow'], ['Neil Harper', 'Neel Harper'], ['Ishaan Crowe', 'Ishan Crowe'], ['Samir Holt', 'Sameer Holt'],
+    ['Taran Blake', 'Tarun Blake'], ['Omer Finch', 'Omar Finch'], ['Fin Kapoor', 'Finn Kapoor'], ['Jude Mennon', 'Jude Menon'], ['Cole Bhat', 'Cole Bhatt'], ['Ravi Leng', 'Ravi Lang'],
+    ['Eli Sharma', 'Eli Sharda'], ['Noah Pilai', 'Noah Pillai'], ['Gus Rathor', 'Gus Rathore'], ['Teo Nair', 'Theo Nair'],
+  ];
+  for (const [typo, name] of typos) assert.deepEqual(meanings(`How is ${typo} doing?`), [{ type: 'player', players: [name] }], typo);
+  await store(MATCH);
+  assert.equal(await ask('How many runs has Arjun Vail scored?'), "Runs for Arjun Vale in Coastal Kings' innings so far: 6.");
+
+  // Too weak to correct: three letters, another first letter, or a name on its own.
+  const askedBack: [string, string][] = [
+    ['Ely Sharda', 'Eli Sharda'], ['Ali Sharda', 'Eli Sharda'], ['Zane Ayer', 'Zane Iyer'], ['Dave Marlow', 'Dev Marlow'], ['Deb Marlow', 'Dev Marlow'], ['Vic Rowan', 'Vik Rowan'], ['Marlo', 'Dev Marlow'], ['Kabri', 'Kabir Stone'],
+  ];
+  for (const [typo, name] of askedBack) assert.equal(meanings(`${typo} runs`), `I can't answer that, because I don't know that name. Did you mean ${name}?`, typo);
+
+  // Somebody else is never answered as one of our players.
+  for (const other of ['Virat Vale', 'Rohit Sharma', 'Rohit Stone', 'Ben Stokes', 'Jos Butler', 'Max Stone', 'Rohan Stone', 'Ravi Shastri', 'Ravi Ashwin', 'Noah Lang', 'Dev Anand', 'Omar Khan', 'Jude Law', 'Max Payne', 'Leo Messi', 'Arjun Kapoor', 'Arjun Rampal', 'Cole Palmer', 'Theo Walcott', 'Ravi Kapoor', 'Finn Allen', 'Vail', 'R Stone', 'S Sharda']) {
+    for (const q of [`${other} runs`, `How is ${other} doing?`, `How many wickets has ${other} taken?`]) assert.equal(typeof meanings(q), 'string', q);
+  }
+  // An ordinary word next to a name is no spelling mistake.
+  for (const q of ['Holt then Nair runs', 'Leo and Finn sixes and fours', 'Vale the best']) assert.equal(typeof meanings(q), 'string', q);
+  assert.equal(ai.asked.length, 0);
+});
+
+test('unclear questions: only meanings from the list are offered, and a reply outside it changes nothing', async () => {
+  await store(MATCH);
+  for (const q of ['Any update?', 'How is it looking for the Hawks?', 'Who is playing well?']) {
+    const offered = meanings(q) as object[];
+    assert.ok(offered.length > 1, q);
+    for (const reply of [{ type: 'player', players: ['Kabir Stone'] }, { type: 'score', innings: 1, runs: 400 }, { answer: 'Vale made 200' }, { type: 'sql', query: 'SELECT 1' }]) {
+      forget();
+      ai.reply = () => replies(reply);
+      assert.equal(await ask(q), partialAnswer(offered as never, MATCH), q);
+    }
+  }
+  // A single word that says nothing is refused, and the AI is not asked to guess.
+  ai.asked = [];
+  for (const q of ['Kings', 'Hawks', 'Who', 'How many?', 'And Vale?']) assert.equal(typeof meanings(q), 'string', q);
+  for (const q of ['Kings', 'Who']) assert.match(await ask(q), /^I can't answer that/);
+  assert.equal(ai.asked.length, 0);
+});
+
+/** All 33 questions of the check of 27 Dec 2026 that this match's data cannot answer. */
+const NOT_IN_THE_DATA = [
+  'who won the toss', 'who is the captain', 'who is the umpire', 'who took the catch', 'fastest ball', 'how fast is sharda', 'weather today', 'what is the pitch like', 'where is the match played',
+  'when did the match start', 'what time does it start', 'what time will it finish', 'who will win', 'projected score', 'win probability', 'who won the last match', "vale's career average", 'how old is vale',
+  'india score', 'kohli runs', 'score in 2019', 'what is lbw', 'price of tickets', 'which channel', 'who is the man of the series', 'how many people are watching', 'who has the longest six',
+  'how many sixes over long on', "vale's cover drives", 'is vale left handed', "what is vale's batting average", 'leaderboard', 'who has the most points',
+];
+
+test('what the data does not hold is refused without the AI, also statistics that sound like cricket', async () => {
+  await store(MATCH);
+  ai.reply = () => replies({ type: 'score' }); // an AI that would call anything a match question
+  assert.equal(new Set(NOT_IN_THE_DATA).size, 33);
+  for (const q of NOT_IN_THE_DATA) assert.match(await ask(q), /^I can't answer that/, q);
+  const why: [string, RegExp][] = [
+    ['Where is the match played?', /not where or at what time/], ['When did the match start?', /not where or at what time/], ['What time does it start?', /not where or at what time/],
+    ['Projected score?', /don't make predictions/], ['Man of the match?', /no awards/], ['Who is the player of the match?', /no awards/],
+    // How a wicket fell is not counted. Before, this gave the number of all wickets.
+    ['How many wickets were bowled?', /don't know or can't match/], ['How many batters are out bowled?', /don't know or can't match/], ['How many batters are out for a duck?', /don't know or can't match/],
+  ];
+  for (const [q, reason] of why) assert.match(await ask(q), reason, q);
+  assert.equal(ai.asked.length, 0);
+});
+
+test('several questions in one: no answer that leaves one out, and one answer if it covers them all', () => {
+  const one = 'Please ask one thing at a time.';
+  for (const q of [
+    'What is the score? Who is batting?', 'What is the score? Who is the top scorer?', 'Who is the top scorer? What is the score?', 'What is the score, who is batting?', 'Who is batting, how many wickets have fallen?',
+    'How many runs did the Kings make? Is Vale out?', 'Who won the toss? What is the score?', 'What is the score? Who will win?', 'What is the score; how many sixes?', 'How is Vale? How is Pike? How is Stone?',
+    'Score and top scorer', 'Who is the top scorer and best bowler?', 'How many fours and sixes has Vale hit?', 'Runs and wickets in the last over',
+  ]) assert.equal(meanings(q), one, q);
+  assert.deepEqual(meanings("What's the score? Who's winning?"), [{ type: 'score' }]);
+  assert.deepEqual(meanings('How is Vale doing? How is Pike doing?'), [{ type: 'player', players: ['Arjun Vale', 'Rohan Pike'] }]);
+  assert.deepEqual(meanings('Hello! What is the score?'), [{ type: 'score' }]);
+  assert.deepEqual(meanings('How many runs has A. Vale made?'), [{ type: 'count', what: 'runs', innings: 1, batter: 'Arjun Vale' }]); // the point ends no question
+});
+
+test('malformed requests get a 400 with an error and never an answer', async () => {
+  await store(MATCH);
+  const raw = (body: string) => fetch(`${origin}/api/matches/demo/ask`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  for (const body of ['', 'null', '[]', '"What is the score?"', '["What is the score?"]', '{bad', '{}', '{"q":"score"}', '{"question":null}', '{"question":["score"]}', '{"question":{"text":"score"}}', '{"question":true}']) {
+    const res = await raw(body);
+    assert.equal(res.status, 400, body);
+    assert.deepEqual(Object.keys((await res.json()) as object), ['error'], body);
+  }
+  const extra = await raw('{"question":"What is the score?","innings":2,"answer":"400/0"}');
+  assert.deepEqual([extra.status, await extra.json()], [200, { answer: 'Coastal Kings are 22/1 after 1.2 overs, run rate 16.50.' }]);
+  // Only signs, and very long repeats, are read quickly and refused.
+  for (const q of ['?!?', '. . .', '|||', '@p0_', 'is it? '.repeat(28), 'vale '.repeat(40)]) assert.equal(typeof meanings(q), 'string', q);
+  assert.equal(ai.asked.length, 0);
 });

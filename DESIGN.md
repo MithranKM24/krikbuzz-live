@@ -34,6 +34,23 @@ or faced. The answer then asks which one is meant. No figure is given and the AI
 **The price of that.** Fair questions in unusual words are refused, and the AI does less than it could. The list is easy to extend.
 This was chosen because a refusal is better than a confident answer to another question.
 
+**Other words for the same question.** Whole phrases are replaced by words the code already knows: "wickets down" becomes "wickets fallen", and "came off the
+last over" becomes "in the last over". They are whole phrases because a single word that is skipped could hide a condition. Everything after that step
+is the same as for the plain question.
+
+**Misspelled names.** A name is corrected without asking only if all of this is true. Otherwise the app asks "Did you mean ...?" or refuses.
+
+- The other half of the full name is exactly right. No two players share a name, so it can only be one person.
+- The wrong half has the same first letter and is close: one letter wrong, two letters swapped, or only the vowels different.
+- The right spelling has more than three letters. In "Eli" one letter is too much, so "Ely Sharda" is asked back.
+- The wrong half is no word we know, and no other player's name. "Rohan Stone" is nobody, because both halves are right.
+
+The price: "Eli Sharma" is answered as Eli Sharda, and "Ravi long" is read as Ravi Lang. The answer always shows the full name.
+
+**Several questions in one.** Parts that start with a question word are read one by one. If all have the same meaning, or if there are two and each
+asks how one player is doing, one answer covers them. Otherwise the app says "Please ask one thing at a time." **Not noticed:** parts without a
+question word. "Score? Who is the top scorer?" gets only the top scorer.
+
 ### Supported questions
 
 | Type | Example |
@@ -58,13 +75,13 @@ This was chosen because a refusal is better than a confident answer to another q
 - Anything outside the match on the screen: other and earlier matches, teams and players that are not in it, tournaments and years.
   **The two teams of this match and their players are supported**, see `teams`, `squads` and `player` above.
 - Fielders and catchers, ball speed, shots, weather, pitch, toss, captains: they are not recorded.
-- Reasons, predictions and opinions.
+- Reasons, predictions, opinions and awards, and where or at what time the match is played.
 - Prices, tickets, TV channels, streaming, and the rules of cricket.
 - The name of the match, and who a team plays against. The match knows these, but no answer is written yet.
-- Two questions in one, "he" or "they", and questions in languages other than English.
-- Unclear or misspelled player names. For a word of five or more letters with one letter wrong, it asks "Did you mean ...?". It never answers
-  for somebody else.
+- Two questions in one with different answers, "he" or "they", and questions in languages other than English.
+- Unclear player names, and misspelled ones that do not meet the rules above.
 - Phases such as "powerplay" and milestones such as "century".
+- How wickets fell, as in "How many wickets were bowled?".
 - Rankings by economy or strike rate, the most runs *conceded*, a ranking against one player, counting players instead of events,
   and byes or leg byes for one player.
 
@@ -118,6 +135,9 @@ One run with `gpt-oss-120b`: 17 requests, no second tries. The pass marks were f
 **One real question later:** on 25 December "How are the Hawks doing?" was answered correctly. That was a single check and not a formal test.
 **The only formal test with the real AI is still the one above: 15 of 17, not passed.**
 Seventeen questions show that a problem exists, not how often it happens.
+
+**On 27 December** our code learned more ways to ask. The instructions to the AI did not change, and it was tested with a fake AI only.
+[README.md](README.md#ask-the-match-27-december-2026) has the results of 243 questions before and after.
 
 ## Who a visitor is
 

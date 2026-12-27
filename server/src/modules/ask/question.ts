@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { OVERS, TEAMS } from '../../../../shared/cricket.ts';
 
@@ -40,6 +41,8 @@ const REFUSALS = {
   channel: "I can't answer that. This match's data does not say which TV channel or app shows the match.",
   rules: "I can't answer that. I report on this match, and don't explain cricket or its rules.",
   why: "I can't answer that. The data records what happened, not why.",
+  place: "I can't answer that. I report the score and what happened on each ball, not where or at what time the match is played.",
+  award: "I can't answer that. This match's data has no awards. You can ask who has the most runs or the best bowling.",
   future: "I can't answer that. I only report what has happened and don't make predictions.",
   opinion: "I can't answer that. I give figures, not opinions. You can ask for a player's figures.",
   alone: 'I answer each question on its own, so please use the name of the player or team.',
@@ -77,6 +80,15 @@ function apart(a: string, b: string) {
   while (i < a.length && a[i] === b[i]) i++;
   return [[1, 1], [1, 0], [0, 1]].some(([x, y]) => a.slice(i + x!) === b.slice(i + y!)) ? 1 : 2;
 }
+const swapped = (a: string, b: string) => a.length === b.length && [...a].some((_, i) => a.slice(0, i) + a.slice(i, i + 2).split('').reverse().join('') + a.slice(i + 2) === b);
+const consonants = (w: string) => w.replace(/[aeiouy]/g, '');
+/** A likely spelling mistake: one letter wrong, two letters swapped, or only the vowels differ, as in "vail" for "vale". */
+const similar = (a: string, b: string) => apart(a, b) === 1 || swapped(a, b) || (a.length > 3 && Math.abs(a.length - b.length) < 2 && consonants(a) === consonants(b));
+const NAMES = new Set(PLAYERS.flatMap((p) => p.parts as string[]));
+const JOINS = ['and', 'or', 'also', 'then'];
+/** Strong enough to correct without asking, and only used next to a name that is exactly right. In a name of three letters one
+ *  letter is too much, so "Dave Marlow" is asked back. */
+const meant = (w: string, name: string) => name.length > 3 && w[0] === name[0] && !WORDS.has(w) && !NAMES.has(w) && !JOINS.includes(w) && similar(w, name);
 
 // What each word allows the question to be about. The words of the first two lists say nothing by themselves.
 const FIGURES = ['score', 'at_crease', 'over', 'ball', 'wickets', 'top', 'player', 'count', 'partnership', 'summary'] as const;
@@ -120,11 +132,37 @@ const METRICS: Record<string, What> = {
   wicket: 'wickets', wickets: 'wickets', extra: 'extras', extras: 'extras', wides: 'wides', noballs: 'noballs', byes: 'byes', legbyes: 'legbyes',
 };
 
+const AN_OVER = `(?= (?:the )?(?:(?:last|latest|previous|past|this|current|first) )?(?:(?:${N}|${TH}) )?overs?(?![\\p{L}]))`;
+const AT_THE_END = '(?=(?: now| currently| in (?:the|this) (?:match|game))*[ |]*$)';
+/** Other ways to say what the rest of this file already reads. Whole phrases only, because a single word could hide a condition. */
+const SAME: [string, string][] = [
+  ['(needs?|needed|required?) to (?:win|chase)', '$1'],
+  ['runs to (?:win|chase)', 'runs needed'],
+  [`(?:(?:came|come) )?(?:off|from)${AN_OVER}|(?:came|come) in${AN_OVER}`, 'in'],
+  ['off(?= (?:the )?(?:last|latest|previous) (?:ball|delivery))', 'in'],
+  [`(?:at|by) the end of${AN_OVER}`, 'after'],
+  ['(wickets?)( have| has| are| is)?(?: gone)? down', '$1$2 fallen'],
+  ['how many (?:batters|batsmen|players) (?:are|were|have been|got|have got) (?:out|dismissed)(?= (?:now|so|yet|already|currently|in|for|\\|) | $)', 'how many wickets fallen'],
+  ['list(?: of)?(?: all)?(?: the)? wickets', 'dismissals'],
+  ['(?:out|dismissed) last(?=[ |]*$)', 'last wicket'],
+  ['(?:quick|brief|short|full) (summary|recap|overview|score|update)', '$1'],
+  ['how long (is|was)(?= (?:the |this )?(?:current |biggest |highest |best |largest )?(?:partnership|stand)(?![\\p{L}]))', 'what $1'],
+  ['economy rates?', 'economy'],
+  ['score updates?', 'score'],
+  ['^[ |]*(?:any |an |the )?(?:match |game )?updates?(?: me)?(?: on (?:the )?(?:match|game))?(?=[ |]*$)', 'how is the match going'],
+  ['how (?:is it looking|are things(?: looking| going)?)', 'how is it going'],
+  ['whos?(?: is| has been)? playing (?:the )?(well|best)', 'who is doing $1'],
+  ['star player', 'best player'],
+  [`(whos?|which (?:team|side))(?: is)? on top${AT_THE_END}`, '$1 is ahead'],
+];
+/** What a team is called: its place, its name, and what stands for the team alone. */
+const TEAM_WORDS = [['coastal', 'kings?|kingz', 'coastals?|kings?|kingz|ck'], ['highland', 'hawks?|hawkes', 'highlands?|hawks?|hawkes|hh']] as const;
+
 const REASONS: [RegExp, keyof typeof REFUSALS][] = [
   [/^(?!.*\b(runs?|overs?|wickets?|bowl\w*)\b).*\b(prices?|priced|pricing|costs?|fees?|tickets?|pay|paying|payment|buy|book|booking|rupees?|rs|inr|dollars?)\b/, 'price'],
   [/\b(tv|television|channels?|stream\w*|broadcast\w*|telecast\w*|hotstar|youtube|radio|watch)\b|\bwhere\b.*\bon\b/, 'channel'],
   [/\b(why|reasons?|because|how come)\b/, 'why'],
-  [/\b(will|would|wont|predict\w*|predictions?|chances?|probability|probably|likely|going to|gonna|odds|bet|should|can|could|might|next|tomorrow)\b/, 'future'],
+  [/\b(will|would|wont|predict\w*|predictions?|chances?|probability|probably|likely|going to|gonna|odds|bet|should|can|could|might|next|tomorrow|projected|projections?)\b/, 'future'],
   [/\b(better|worse|good|bad|great|greatest|favou?rite|think|opinions?|deserves?|goat|legend)\b/, 'opinion'],
   [/\b(caught|catch|catches|catcher|fielders?|fielding|fielded|wicket ?keepers?|keepers?|stumped|stumping|threw|dropped)\b/, 'fielders'],
   [/\b(speed|fast|faster|fastest|pace|spin|spinners?|swing|length|yorkers?|shots?|pitch|weather|rain|toss|venue|stadium|captains?|umpires?|coach|reviews?|crowd|injur\w*|age|old)\b/, 'unrecorded'],
@@ -132,11 +170,23 @@ const REASONS: [RegExp, keyof typeof REFUSALS][] = [
   [/\b(india|indian?s?|australia|england|pakistan|bangladesh|sri lanka|afghanistan|new zealand|south africa|west indies|ireland|zimbabwe|nepal|scotland|netherlands|chennai|mumbai|bangalore|bengaluru|kolkata|delhi|punjab|rajasthan|hyderabad|gujarat|lucknow|csk|rcb|kkr|srh)\b/, 'elsewhere'],
   [/^(?!.*\bhow much\b).*\b(whats?|is|are|was|does|in) an? /, 'rules'], // "a six" is any six, and this match has "the last six" or "a six by Vale"
   [/\b(he|she|him|her|his|they|them|their|that|those|these)\b/, 'alone'],
+  [/\bwhere\b|\b(what|start|starting|finish) time\b|\bwhen (did|does|is|was) (the |this )?(match|game|play|it) (start|begin|end|finish)\w*\b/, 'place'],
+  [/(?<!\b(best|top|star) )\b(man|player) of the (match|game)\b|\bawards?\b/, 'award'],
 ];
+const ASKS = /^\W*(?:and |also |then )?(?:what|who|how|which|when|where|why|is|are|was|were|did|has|have)(?:'?s)?\b/;
 
 export function understand(question: string): Understood {
   if (language(question) !== 'en') return refuse('english');
+  // Several questions in one get an answer only if one answer covers them all. Otherwise one would be left out in silence.
+  const several = sameQuestion(question).split(/[?!;]\s*|[.,]\s+/).filter((q) => ASKS.test(q));
+  if (several.length > 1) {
+    const read = several.map(understand);
+    if (read.every((u) => isDeepStrictEqual(u, read[0]))) return read[0]!;
+    const players = read.map((u) => ('readings' in u && u.readings.length === 1 && u.readings[0]!.type === 'player' ? u.readings[0]!.players : []));
+    return players.length === 2 && players.every((p) => p.length === 1) ? { readings: [{ type: 'player', players: players.flat() }] } : refuse('one');
+  }
   let text = ` ${sameQuestion(question)} `
+    .replace(/[@_]/g, ' @symbol ') // these mark what was found below, so nobody may type them
     .replace(/[’‘`]/g, "'").replace(/'s\b/g, '').replace(/s' /g, 's ').replace(/'/g, '')
     .replace(/(\d+)\.(\d+)/g, ' @ball$1_$2 ').replace(/(\d)\s*[-–]\s*(\d)/g, '$1 to $2').replace(/&/g, ' and ')
     .replace(/[,;:/()"“”]/g, ' | ').replace(/[?!.…\-–—]|\p{Extended_Pictographic}/gu, ' ').replace(/[^\p{L}\p{M}\p{N}\s@|_]/gu, ' @symbol ').replace(/\s+/g, ' ');
@@ -150,6 +200,7 @@ export function understand(question: string): Understood {
   // Only as the whole question, so that no other question with "innings" in it is read differently.
   if (/^ (?:(?:which|what) innings is (?:it|this)|how many innings are there)(?: right now| now| in (?:the|this) match)? $/.test(text)) return { readings: [{ type: 'innings' }] };
   take('right now', () => 'now');
+  for (const [rx, same] of SAME) take(rx, (...found) => same.replace(/\$(\d)/g, (_, i) => found[i - 1] ?? ''));
   take('(?:playing|starting) (?:11|xi|eleven)|line up|lineups', () => 'lineup');
   take('(?:the )?(?:two|2) (teams|sides)', (w) => w);
   // "Who is still in" is about the crease, and "who is still in the squad" is not.
@@ -157,15 +208,23 @@ export function understand(question: string): Understood {
 
   // Players. A first name with another player's surname is nobody. "Max" alone is an ordinary word.
   for (const [i, p] of PLAYERS.entries()) take(p.parts.join(' '), () => `@p${i}_`);
+  // One name is right and the other nearly, as in "Arjun Vail". The right one says who it is, because no two players share a name.
+  for (const [i, { parts: [a, b] }] of PLAYERS.entries()) {
+    take(`${a} (\\p{L}+)|(\\p{L}+) ${b}`, (after, before) => ((after ? meant(after, b) : meant(before!, a)) ? `@p${i}_` : after ? `${a} ${after}` : `${before} ${b}`));
+  }
   for (const [i, p] of PLAYERS.entries()) take(p.parts[0] === 'max' ? p.parts[1] : p.parts.join('|'), () => `@p${i}_`);
   if (/@p\d+_ @p\d+_/.test(text)) return refuse('player');
+  take('([a-z]) @p(\\d+)_', (letter, i) => `${letter === PLAYERS[Number(i)]!.parts[0][0] ? '' : `${letter} `}@p${i}_`); // "E. Sharda"
+  take('(balls|dots) (did|does|has) (@p\\d+_) face', (what, did, p) => `${what} ${did} ${p} faced`);
   take('(@p\\d+_) (?:and|or|v|vs|versus|with) (@p\\d+_)', (a, b) => `${a} | ${b}`);
   take('between(?= @p)');
   take('(?:against|off|from) (@p\\d+_)', (p) => `against ${p.replace('@p', '@o')}`);
 
   // Teams. "Against the Kings" means the other side's figures.
-  take('(?:coastal kings|coastal|kings|ck)', () => '@t0_');
-  take('(?:highland hawks|highland|hawks|hh)', () => '@t1_');
+  for (const [i, [place, name, alone]] of TEAM_WORDS.entries()) {
+    take(`(\\p{L}+) (?:${name})`, (w) => `${w === place || meant(w!, place) ? '' : `${w} `}@t${i}_`);
+    take(alone, () => `@t${i}_`);
+  }
   let both = false;
   take('@t\\d_ (?:v|vs|versus|and) (?:the )?@t\\d_|(?:both|each)(?: the)? (?:teams?|sides?|innings)|both', () => { both = true; });
   take('(?:against|v|vs|versus|off) (?:the )?@t(\\d)_', (t) => `@t${1 - Number(t)}_`);
@@ -201,10 +260,11 @@ export function understand(question: string): Understood {
   const words = text.split(' ').filter((w) => w && w !== '|' && !/^@[pot]\d+_$/.test(w));
   const unknown = words.filter((w) => !WORDS.has(w));
   if (unknown.length) {
-    const near = PLAYERS.filter((p) => unknown.some((w) => p.parts.some((part) => (w.length > 4 && apart(w, part) === 1) || (w === 'max' && part === w))));
+    const near = PLAYERS.filter((p) => unknown.some((w) => !JOINS.includes(w) && (p.parts.some((part) => (w.length > 4 && similar(w, part)) || (w === 'max' && part === w))
+      || (p.parts.some((part) => similar(w, part)) && [`${w} @p${PLAYERS.indexOf(p)}_`, `@p${PLAYERS.indexOf(p)}_ ${w} `].some((pair) => text.includes(` ${pair}`))))));
     if (near.length) return { refusal: `I can't answer that, because I don't know that name. Did you mean ${near.map((p) => p.name).join(' or ')}?` };
     if (unknown.some((w) => /\d/.test(w) || UNITS.includes(w) || ORDINALS.includes(w))) return refuse('number');
-    return refuse(unknown.some((w) => ['and', 'or', 'also', 'then'].includes(w)) ? 'one' : 'unclear');
+    return refuse(unknown.some((w) => JOINS.includes(w)) ? 'one' : 'unclear');
   }
   if (clash) return refuse('clash');
   // These count people or overs, or say when. We count only balls, runs and wickets.
@@ -249,7 +309,7 @@ export function understand(question: string): Understood {
     const at = (i: typeof when) => i ?? (over ? 'now' : undefined);
     const gives = has('conceded concede gave given leaked bowled bowl bowls bowling');
     if (!people) {
-      if (has('off')) return [];
+      if (has('off') || (what === 'wickets' && has('bowled'))) return []; // how a wicket fell is not counted
       if (team === undefined && !role) return make({ ...base, innings: at(when) });
       const sides: ('bat' | 'bowl')[] =
         ['runs', 'fours', 'sixes', 'boundaries'].includes(what) ? [gives ? 'bowl' : 'bat']

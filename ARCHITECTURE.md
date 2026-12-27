@@ -448,6 +448,8 @@ flowchart TD
 
 - **How it avoids invented figures.** Every number comes from `shared/scorecard.ts` and the balls in the database. The AI's reply is thrown away unless it equals a meaning our code offered.
 - **How it avoids answering another question.** Every word must be known, and every name, number and over must end up in the meaning. One unknown word means a refusal. So "Who scored most for India against Australia?" cannot turn into "Who is the top scorer?"
+- **One exception: a misspelled name.** It is corrected only when the other half of the full name is right and the wrong half is close, as in "Arjun Vail". Otherwise the app refuses or asks "Did you mean ...?". [DESIGN.md](DESIGN.md#ask-the-match) has the exact rule.
+- **Several questions in one** get an answer only if one answer covers them all. This works when each part starts with a question word, so "Score? Who is the top scorer?" still gets only the top scorer.
 - **All data comes from one database read**, so the figures in an answer always belong together.
 
 | Supported | Example |
@@ -464,13 +466,15 @@ flowchart TD
 |---|---|
 | Other matches, teams and players that are not in this match, tournaments, years | Refused |
 | Fielders, ball speed, shots, weather, toss, captains: not recorded | Refused |
-| Reasons, predictions, opinions, prices, TV channels, rules of cricket | Refused |
-| Two questions at once, "he" or "they", other languages than English | Refused, and says what to change |
+| Reasons, predictions, opinions, awards, prices, TV channels, where and when the match is played, rules of cricket | Refused |
+| Two questions at once with different answers, "he" or "they", other languages than English | Refused, and says what to change. Some double questions are not noticed, see above |
 | Wickets taken or lost, dot balls bowled or faced | Asks which one is meant |
 
 **The AI is asked in two cases only:** how the match or a team is doing, and who the best player is.
 
 **Test with the real AI, 24 December: 15 of 17 replies right, not passed.** The pass marks were fixed before the test, and every group had to reach its own. Questions that the data cannot answer got 2 of 4 and needed 3. The two wrong replies chose a real meaning for a question that had none. They did not make up a figure. Our code now refuses all four of those questions itself. **That change has been tested with a fake AI only, so the real result is still 15 of 17.** One later question to the real AI, "How are the Hawks doing?" on 25 December, got the right meaning. That is not a second test. Seventeen questions are also too few to say how often it goes wrong.
+
+**More ways to ask, 27 December.** Our code understands 106 of 110 supported questions instead of 90, and 31 of 33 misspelled or shortened names instead of 2. All 33 questions without an answer in the data are still refused. The list was written by hand by the tool that also wrote the change, and no real AI was asked, so this does not change the result above. [README.md](README.md#ask-the-match-27-december-2026) has the details.
 
 **Voice input** is only another way to fill the question box, in `web/src/Ask.tsx`. The server and the API did not change for it. It has been on the live link since 26 December, and was checked there by hand in Chrome on one computer.
 
@@ -745,6 +749,7 @@ flowchart LR
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
 - Tested in Chrome on a computer. Writing in Ask and Chat was also tried on one Android phone with Chrome 159: both with a made-up server, and Chat also on the live link. No Safari, Firefox, iPhone, other Android browser or screen reader.
 - **The innings summary repeats its wording** and is not written new for each innings. [Section 13](#innings-summary) has its limits.
+- **Ask the match can answer only one of two questions, or correct a name wrongly.** [README.md](README.md#known-limitations) has examples.
 - There is one match, `demo`.
 - Many phones can share one address on a mobile network. Together they are limited to 300 connections.
 - **Chat messages and unclear questions are sent to Groq**, a company outside this project.
