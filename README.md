@@ -36,7 +36,7 @@ A live cricket match centre: every ball within moments, over predictions, fan ch
 
 ## Feature status
 
-"Built" means that it works and is tested on one computer. On the live link, manual checks before the new look confirmed that three fan accounts could sign up and log in, the scoreboard and ball feed updated live, predictions could be submitted and points appeared on the leaderboard, fan chat worked, and Ask the Match returned a top-scorer answer. The admin login was also checked manually. Voice input and the offline scorecard were separately checked manually on 26 December. Reconnection and the login limit were checked separately. **The G2 production checks were more limited:** a script using headless Chrome inspected two real innings summaries. Signup, predictions, chat and Ask the Match were not part of those G2 checks. **After the new look was deployed,** the project lead checked a fan login, sending a prediction, a chat message and one question again, [by hand on the live link](#live-link-26-december-2026-redesign).
+"Built" means that it works and is tested on one computer. On the live link, manual checks before the new look confirmed that three fan accounts could sign up and log in, the scoreboard and ball feed updated live, predictions could be submitted and points appeared on the leaderboard, fan chat worked, and Ask the Match returned a top-scorer answer. The admin login was also checked manually. Voice input and the offline scorecard were separately checked manually on 26 December. Reconnection and the login limit were checked separately. **The G2 production checks were more limited:** a script using headless Chrome inspected two real innings summaries. Signup, predictions, chat and Ask the Match were not part of those G2 checks. **After the new look was deployed,** the project lead checked a fan login, sending a prediction, a chat message and one question again, [by hand on the live link](#live-link-26-december-2026-redesign). On 27 December the project lead also checked the admin side there: the admin login and one `simulate` request both answered 200, and one ball was bowled.
 
 | Assignment requirement | Status | Good to know |
 |---|---|---|
@@ -152,7 +152,7 @@ pg_dump "$DATABASE_URL" > backup.sql
 
 - **Anyone can create a fan account** with "Log in", then "I am new here, create an account".
 - **Why the admin login is not here:** an admin can bowl balls early, so a public password would let anyone disturb the match for everybody.
-- **How the roles are enforced:** the server answers `POST /api/matches/demo/simulate` with 401 without a login, and with 403 for a fan. Signup always creates a fan, even if the request contains `role: admin`. The code and an automatic test show this for signup. It was not tried on the live link.
+- **How the roles are enforced:** the server answers `POST /api/matches/demo/simulate` with 401 without a login, and with 403 for a fan. For the admin it answers 200 and bowls one ball, which the project lead checked once on the live link on 27 December. Signup always creates a fan, even if the request contains `role: admin`. The code and an automatic test show this for signup. The signup part was not tried on the live link.
 - **On your own computer** the admin is whatever you put in `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 ## The demo match
