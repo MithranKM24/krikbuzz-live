@@ -349,6 +349,7 @@ What this does not cover:
 - The token is in `localStorage`, so a foreign script on the page could read it. The content security policy allows only our own scripts, which is the protection against that.
 - **The signup limit is small protection.** It is counted in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script, but one address can still make 2,400 accounts a day, and an attack from many addresses is not stopped.
 - **It counts addresses and not people.** Visitors who share a public address, for example in an office or on a mobile network, share the 100.
+- **Changing the email gets around the login limit.** The limit counts each email together with the address. It protects one account from one address, but an address that changes the email each time is not stopped. Every attempt runs scrypt, also for an unknown email. That happens in Node's small pool of threads, which also reads the files of the page. So very many attempts at once slow down logins and the loading of the page. Measured request by request in three local runs on one Mac on 27 December, the page took about 3.1 seconds instead of 3 to 4 ms, and a login about 1.1 seconds instead of about 20 ms. Balls and match data were not slower. A second limit for each address alone would help. It is not built.
 - There is no email check and no password reset.
 
 ## 9. Predictions and leaderboard
@@ -416,7 +417,7 @@ flowchart LR
 1. **Writing.** `gpt-oss-120b` got a batter, a bowler and a result, and nothing else. The writer is not part of the running app.
 2. **Checking.** `ai/lines.ts` rejects lines that name another result, invent a shot, a fielder or a place on the field, or use a wrong name. Code cannot prove that a sentence is true, so a person read each one that is used.
 3. **Using.** `ai/catalogue.ts` takes the next approved sentence for the result and puts in the names. No word is changed. In 16 of the 180 sentences a curly apostrophe became a straight one.
-4. **Labelling.** Each ball says "AI" or "Template" on the page and `ai: true` or `false` in the API. A template is used when there is no approved sentence. `GET /api/matches/demo/ai-coverage` counts both.
+4. **Labelling.** If any ball on the page has an AI sentence, the page says once, above the list of balls, that AI wrote the sentences. Only a ball with a template is marked, with "Template". In the API every ball has `ai: true` or `false`. A template is used when there is no approved sentence. `GET /api/matches/demo/ai-coverage` counts both.
 
 **History does not change.** The final words are saved in `balls.text` in the transaction of the ball, with the id of the AI's line in `sentence_id`. So live viewers, replays, restarts and other servers all show the same words, also after the sentences change. Balls from before these columns existed show a template.
 

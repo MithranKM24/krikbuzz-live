@@ -449,7 +449,7 @@ Checks of the deployment of the new look at 22:09 IST: commit `010627a622abd4274
 | **Ask the match** | `gpt-oss-120b` picks one of the meanings our code found, only when a question is unclear | Reads the question, refuses, calculates every figure and writes the answer |
 | **Chat moderation** | `gpt-oss-20b`, then `qwen3.8-27b`, then `gpt-oss-safeguard-20b`, for every new message | Word list, rate limit, and refusing when no model answers |
 
-**Why commentary is not written for each ball:** the match has about 35,000 balls a day, and the free plan allows 100 requests a day. So the AI wrote 4,374 lines ahead of play, our code rejected those with provable errors, and a person read a selection and approved 180. The page marks each line "AI" or "Template".
+**Why commentary is not written for each ball:** the match has about 35,000 balls a day, and the free plan allows 100 requests a day. So the AI wrote 4,374 lines ahead of play, our code rejected those with provable errors, and a person read a selection and approved 180. The page says once, above the balls, that AI wrote the sentences. Only a line from a template is marked, with "Template".
 
 **Ask the match with the real AI, 24 December:** 17 questions, one run, 15 right.
 
@@ -565,6 +565,7 @@ I led Krikbuzz Live from the first analysis of the problem to implementation and
 - **A finished scorecard can be read for only about 2.3 seconds,** until the next match starts. The innings summary keeps the result and three highlights on the screen for 9 seconds. Older matches have no screen.
 - **The innings summary has few sentences,** and only one for four of its six highlights. Equal players or overs, and highlights without an approved sentence, get plain text and the label "Template". It is [tested in Chrome on one computer only](#innings-summary).
 - **Signup is limited to 100 attempts an hour from one visitor address,** and refused attempts count too. This is not a limit for each person: visitors who share a public address share the 100. The count is in the memory of one server, so a restart forgets it and a second server would count separately. It slows down a script on one address, and does not stop an attack from many.
+- **Changing the email gets around the login limit.** The 5 wrong logins in 15 minutes are counted for each email and address together. So the limit holds for one account, but a script on one address can go on with other emails. Every attempt needs a slow password check, so very many at once slow down logins and the loading of the page. Measured in three local runs on 27 December, the page took about 3.1 seconds to load instead of a few milliseconds. Balls and match data were not slower. This is not fixed yet.
 - **There is no email check and no password reset,** and reading data has no limit.
 - **One server.** With two, chat messages would reach only the viewers of one of them, and limits would be counted separately.
 - **Chat messages and unclear questions are sent to Groq.**
