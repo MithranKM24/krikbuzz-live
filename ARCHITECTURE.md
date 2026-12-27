@@ -14,7 +14,7 @@ Words used here: a **ball** is one delivery. A **match** is two innings of up to
 |---|---|---|
 | M1 Auth and roles | [8](#8-login-and-roles) | Built |
 | M2 Live feed and correct scorecard | [4](#4-data-model), [5](#5-ball-simulator-and-scoring), [13](#13-scorecard) | Built |
-| M3 Realtime and replay | [6](#6-sequence-numbers-live-feed-and-replay) | Built. **The one-second rule is not proven:** in the first test on the live link, one live ball was late |
+| M3 Realtime and replay | [6](#6-sequence-numbers-live-feed-and-replay) | Built. **The one-second rule was met in the second of two tests on the live link:** in the first, one live ball was late |
 | M4 Predictions | [9](#9-predictions-and-leaderboard) | Built |
 | M5 Fan chat | [10](#10-chat-and-moderation) | Built |
 | M6a AI commentary | [11](#11-ai-commentary) | **Implemented with limitations:** Reuses previously generated and reviewed AI sentences; template fallback is used when no approved sentence is available. No fresh AI generation per ball. |
@@ -718,7 +718,7 @@ flowchart LR
 - **Not included:** predictions and chat, which this database did not have, and PostgreSQL's write-ahead log. In a separate test with 1.6 million balls that log took 134 MB with `max_wal_size=128MB`. PostgreSQL's default is 1 GB, so the live database uses 128 MB too. That is a target and not a hard limit.
 - **Live link:** on its first evening the volume held about 120 MB of 500 MB.
 
-**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and three deployments during which one viewer lost no ball. In Chrome on one computer, before the new look: voice input and the offline scorecard by hand, and the innings summary with a script. [The new look](README.md#live-link-26-december-2026-redesign): with a script and without a login at three window sizes, and by hand a fan login, a prediction, a chat message, one question, and the chat box above the keyboard of one Android phone held sideways. **Still open:** every ball to 50 viewers within one second, for which the corrected repeat of the 50-viewer test is still to be done, and a visitor who sends a false `X-Real-IP`.
+**Checked on the live link:** a replay after a lost connection, telling visitors on two networks apart, memory and disk use, and three deployments during which one viewer lost no ball. In Chrome on one computer, before the new look: voice input and the offline scorecard by hand, and the innings summary with a script. [The new look](README.md#live-link-26-december-2026-redesign): with a script and without a login at three window sizes, and by hand a fan login, a prediction, a chat message, one question, and the chat box above the keyboard of one Android phone held sideways. Every ball to 50 viewers within one second: [met in the second of two tests of 3 minutes](README.md#live-link-27-december-2026-50-viewers), not in the first. **Still open:** the same for longer and from other networks, and a visitor who sends a false `X-Real-IP`.
 
 **What a restart does to a viewer.** In the third deployment the server closed the connection, and the viewer reconnected by itself. It was without a ball for 3.8 seconds, and got the one it had missed 1.4 seconds after it was bowled. That is the recovery after a restart and not the normal delivery time. The other 117 balls took 0.51 seconds at most. In the fourth deployment it was connected again after about 1 second, was without a ball for 2.8 seconds at most, and none of its 63 balls took longer than 0.6 seconds. One viewer says nothing about 50.
 
@@ -739,7 +739,7 @@ flowchart LR
 
 **Known limits**
 
-- **The one-second rule is not proven on the live link.** In the first test with 50 viewers no ball was lost, but one live ball took 1.16 seconds to reach its last viewer. [README.md](README.md#live-link-25-december-2026) has the figures. The long load test ran on one Mac, with the viewers on the same machine. The corrected repeat with 50 viewers on the live link is still to be done.
+- **The one-second rule is not guaranteed on the live link.** Two tests of 3 minutes with 50 viewers lost no ball. In the first, one live ball took 1.16 seconds to reach its last viewer. In the second, the slowest delivery took 0.71 seconds. [README.md](README.md#live-link-27-december-2026-50-viewers) has the figures. The separate 10-minute load test used 100 viewers, 50 live and 50 replaying. Its server and all its viewers ran on one Mac.
 - A finished scorecard can be read for only about 2.3 seconds after its last ball. Then the next match replaces it. The panel with the result and three highlights stays for 9 seconds. Earlier matches are in the database but have no screen.
 - After reconnecting between two matches, the page says "Reconnecting" until the next ball.
 - Tested in Chrome on a computer. Writing in Ask and Chat was also tried on one Android phone with Chrome 159: both with a made-up server, and Chat also on the live link. No Safari, Firefox, iPhone, other Android browser or screen reader.
